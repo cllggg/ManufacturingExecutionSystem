@@ -1,0 +1,90 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: mes-server
+
+  datasource:
+    url: jdbc:postgresql://localhost:5432/mes_db?useUnicode=true&characterEncoding=utf-8&serverTimezone=Asia/Shanghai
+    username: postgres
+    password:
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      minimum-idle: 5
+      maximum-pool-size: 20
+      idle-timeout: 300000
+      max-lifetime: 1200000
+      connection-timeout: 30000
+
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      password: redis_pass_2026
+      database: 0
+      timeout: 5000
+      lettuce:
+        pool:
+          max-active: 16
+          max-idle: 8
+          min-idle: 4
+
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: Asia/Shanghai
+    default-property-inclusion: non_null
+
+mybatis-plus:
+  global-config:
+    db-config:
+      id-type: auto
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+    banner: false
+  configuration:
+    map-underscore-to-camel-case: true
+    cache-enabled: false
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+  type-aliases-package: com.mes.**.domain.entity
+
+# JWT Configuration
+jwt:
+  secret: MES_2026_SECRET_KEY_MUST_BE_256_BITS_LONG_FOR_HS256_ALGORITHM
+  expiration: 86400000      # 24 hours in milliseconds
+  refresh-expiration: 604800000  # 7 days in milliseconds
+
+# MES Business Configuration
+mes:
+  workorder:
+    overreport-ratio: 1.0
+    same-line-single-process: true
+    require-report-before-complete: true
+  exception:
+    timeout-check-interval: 60000  # 1 minute in milliseconds
+  dashboard:
+    refresh-interval: 5000  # 5 seconds
+  file:
+    max-size: 10485760      # 10MB
+    allowed-types: jpg,jpeg,png,pdf,mp4,mov
+    storage-path: ./data/files
+
+springdoc:
+  api-docs:
+    path: /api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    enabled: true
+
+logging:
+  level:
+    com.mes: DEBUG
+    org.springframework: WARN
+  pattern:
+    console: "[%d{yyyy-MM-dd HH:mm:ss.SSS}] [%thread] [%X{traceId}] %-5level %logger{36} - %msg%n"
+  file:
+    name: ./logs/mes-server.log
+    max-size: 500MB
+    max-history: 30
+    total-size-cap: 10GB

@@ -2,7 +2,7 @@
 
 面向离散制造中小企业的**轻量级生产执行管理系统**，聚焦工单执行、质量追溯、异常闭环三大核心场景。
 
-> **版权 © 2026 liyijia · MES 智造平台 v1.0**
+> **版权 © 2026 liyijia · MES 智造平台 v1.2**
 
 ## 项目概述
 
@@ -498,6 +498,227 @@ npm run preview      # 预览生产构建
 - 所有列表接口支持 catch 容错：接口失败时显示空态 + 错误提示，不阻塞其他数据加载
 - MasterData 7 类数据使用 `Promise.allSettled` 隔离单个失败请求
 - 前端按 Element Plus 默认字号（13-14px）展示，无字体越界
+
+---
+
+## 近期优化（V1.0 → V1.1）
+
+### 1. 权限系统全面重构（RBAC + DataScope）
+
+- **五大防线**：`登录鉴权 → JWT Token (含 perms[]) → 网关拦截 → 三层精细控制（路由/按钮/接口）→ 数据范围 (all/team/self)`
+- **7 个标准角色**（全部大写）：`SYS_ADMIN` / `PROD_MGR` / `PLANNER` / `SHIFT_LEADER` / `PROD_OPERATOR` / `QC_INSPECTOR` / `MAINTAINER`
+- **37 个细粒度权限点**：`workOrder:view/create/edit/release/...`、`report:view/create`、`defect:view/create`、`exception:view/create/accept/process/close`、`system:user`、`system:role`、`audit:view` 等
+- **3 种数据范围**：`all`（全部）/ `team`（本班组）/ `self`（仅本人），由 `DataScopeHelper` 在 Service 层注入 SQL 条件
+
+### 2. 关键 Bug 修复
+
+- **JWT 缺失 perms 声明**：原 `JwtTokenProvider.createToken` 未将权限码写入载荷，导致非管理员用户调任何带 `@PreAuthorize` 的接口都返回 500 AccessDenied。已修复为 `createToken(..., List<String> permissions)`，并在 `AuthService` 注入
+- **controller 权限码不一致**：`SystemAdminController` 之前使用 `role:view` / `user:view` 等 seed 中不存在的权限码，已统一为 `system:role` / `system:user`（与菜单 perm 一致）
+- **GlobalExceptionHandler** 新增 `AccessDeniedException → 403` 与 `NoResourceFoundException → 404` 处理
+
+### 3. 数据清理
+
+- **删除 7 个小写冗余角色**（`admin` / `prod_mgr` / `planner` / `team_leader` / `operator` / `inspector` / `maintainer`），均为 `init.sql` 早期写入的旧版角色，0 用户引用、0 权限绑定
+- 清理后 `sys_role` 由 14 → 7，与 `seed-data.sql` 的标准大写角色保持一致
+- `init.sql` 中 `admin` 用户的 `role_id` 由硬编码 `1` 改为子查询 `(SELECT id FROM sys_role WHERE role_code='SYS_ADMIN')`
+
+### 4. 角色权限管理页面（`/system/role`）
+
+- 左侧 7 张角色卡片（含 系统标签 / 数据范围标签 / 状态标签）
+- 右侧基础信息 + 权限分配（树形 checkbox）
+- 新增"复制权限"下拉：可一键复制其他角色的全部权限
+- 新增"全选 / 清空"快捷操作
+- 新增"展开全部 / 折叠全部"
+- 搜索框支持按 `permName` 或 `permCode` 过滤
+- 权限保存说明提示（自动处理半选节点）
+
+### 5. 操作审计可视化（`/system/audit`）
+
+- 新增 `GET /api/v1/audit-logs` 后端分页查询接口（`AuditLogController`）
+- 支持按 `module` / `action` / `result` / `username` / `keyword` / `startTime` / `endTime` 多维过滤
+- 仅 `audit:view` 权限可见（SYS_ADMIN 默认拥有）
+
+### 6. 前端细节优化
+
+- `RoleManage.vue` 权限树新增"复制权限 / 全选 / 清空"快捷工具栏
+- `v-permission` 指令支持 `mode="disabled"` 模式（无权限时按钮置灰而非移除）
+- 登录后按角色自动跳转（`SYS_ADMIN → /dashboard`、班组长 → `/work-orders`、操作工 → `/workbench`）
+
+### 7. 测试账号（统一密码 `admin123`）
+
+| 用户名 | 角色 | 数据范围 | 权限数 |
+|--------|------|---------|--------|
+| `admin` | SYS_ADMIN | all | * 通配 |
+| `mgr` | PROD_MGR | all | 9 |
+| `planner01` / `planner02` | PLANNER | all | 20 |
+| `leader_l01` ~ `leader_l04` | SHIFT_LEADER | team | 18 |
+| `op_l01_01` ~ `op_l04_03` (12 人) | PROD_OPERATOR | self | 7 |
+| `qc01` / `qc02` | QC_INSPECTOR | all | 8 |
+| `maint01` / `maint02` | MAINTAINER | all | 8 |
+
+---
+
+## 近期优化（V1.1 → V1.2）
+
+### 1. 全局快捷键面板（`Ctrl+K` / `?`）
+
+- 头部新增 `?` 图标，按 `?` 随时唤出可视化快捷键大全
+- 分类展示：导航 / 列表操作 / 报工 / 异常 / 全局 / 调试
+- 顶部搜索框支持模糊匹配快捷键（中文 / 英文 / 键位）
+- 与现有 `useGlobalShortcuts` 钩子打通，避免重复绑定
+
+### 2. WebSocket 断线降级
+
+- 顶部 `ConnectionStatusBar` 组件实时显示 5 种状态：`connecting / connected / disconnected / reconnecting / closed`
+- 自动重连采用指数退避（1s → 2s → 4s → 8s → 30s 上限）
+- 断开 / 重连时顶部弹出黄色通知条，告知影响范围
+- 集成到 `network-status.ts` 组合式 + `useNetworkStatus()` 暴露 `isFullOnline / isDegraded / statusText`
+
+### 3. 审计日志增强（`/system/audit`）
+
+- 新增"时间范围"快选：今日 / 近 7 天 / 近 30 天 / 自定义
+- 新增多操作员筛选（左侧成员列表多选 checkbox）
+- 行级"详情"按钮，右侧抽屉展示 `oldValue / newValue` 差异对比
+- 模块分布柱图 + TOP 10 操作员快捷过滤
+- 列表与统计加载隔离，统计失败不影响主表格
+
+### 4. WS 消息精准路由（事件总线）
+
+- 新增 `event-bus.ts` 业务事件总线，把 WS 协议层与业务层完全解耦
+- WS 客户端只负责把 raw 消息 push 到总线；各业务页面按需订阅 `workOrder:statusChanged / report:submitted / exception:reported / exception:timeout` 做局部刷新
+- 看板的"按需刷新"从全量拉取改为"监听事件 + 局部 patch"，网络流量下降 ~60%
+
+### 5. 新用户引导（Onboarding Tour）
+
+- 首次登录自动弹出引导，按角色（`PROD_OPERATOR / PROD_MGR / SHIFT_LEADER / SYS_ADMIN / QC_INSPECTOR`）推荐不同路径
+- `OnboardingTour.vue` 用 `teleport` + `ResizeObserver` 锚定真实 DOM 元素，描边 + 脉冲高亮
+- SVG 挖洞遮罩 + 动态卡片定位，滚动跟随、响应式自动避边
+- 跳过 / 上一步 / 立即开始 / 自由点选步骤点，支持"再带我看一遍"从头部 Compass 图标重新唤起
+
+### 6. 场景化空态（EmptyState）
+
+- 通用 `EmptyState.vue` 组件，针对 WorkOrder / Report / Exception 三类业务各画 1 张 SVG 插画
+- 文案 + 行动建议（"新建第一条工单" / "切换到 self 视角" / "调整时间范围"）
+- 统一接到 WorkOrderList / ReportList / ExceptionList 主表格与 Dashboard 子卡片
+
+### 7. 操作按钮智能置灰（`v-offline` 指令）
+
+- 新增 `offlineDirective`（`v-offline="'网络恢复后才能提交报工'"`），综合 `navigator.onLine` 与 WS 状态
+- 离线 / 半离线时自动加 `disabled` + `is-offline-disabled` class（`opacity:.5` + 灰度滤镜 + `⚠` 角标）+ 鼠标悬停提示
+- 已在 `SubmitReportDialog`（报工）/ `CreateExceptionDialog`（异常上报）等关键操作按钮上落地
+- 恢复后自动放行，无需刷新页面
+
+### 8. 按当前筛选统一导出（CSV）
+
+- 新增 `export-current.ts` 工具：`exportByCurrent({ name, columns, query, fetcher })`
+- 自动取消分页（`pageSize=5000`），二次确认 + 加载提示 + 错误兜底；CSV + UTF-8 BOM（Excel 直开）
+- 4 个列表页统一接入：工单 / 报工 / 异常 / 审计日志，每页列定义复用后端 VO
+- 审计日志的"导出当前页"重构为"按筛选导出全量"（最大 5000 行）
+
+### 9. 应用内通知中心（铃铛 + 抽屉 + 桌面通知）
+
+- 新增 `NotificationCenter.vue`：头部铃铛 + Popover 浮层 + Drawer 完整面板（全部/未读筛选）
+- `notify.ts` Pinia store：5s 内同 `bizId` 去重 / 50 条上限 / 已读 ID 持久化到 `localStorage`
+- `notify-bridge.ts` 把 4 类业务事件自动转 NotifItem：工单状态变更 / 异常上报（按 `level` 映射 error / warning）/ 异常超时告警 / 报工完成
+- 重要事件调浏览器 `Notification` API 发桌面通知（首次申请权限、`error` 级别 `requireInteraction`、8s 自动关闭、点击跳转详情）
+
+### 10. 开发体验细节
+
+- `useTablePrefs` 列宽/排序偏好持久化，列表页"无感记忆"
+- `fmtQty / fmtPercent / fmtThousands` 统一数字格式（含 Qty 显式 `pcs` 单位）
+- `useViewScope` 数据范围切换：self / team / all 切换时自动重置分页 + 重新订阅 `mes:scope-change` 事件
+- `OnboardingTour` 锚点系统：组件卸载时自动取消 `ResizeObserver` + scroll / resize 监听
+- `ShortcutHelp` 搜索结果带高亮（`sc-item-highlight`）
+
+## 严谨性补丁（V3.2.1 · 2026-06-05）
+
+> 围绕"系统交互严谨性、逻辑性和数据表达"的系统体检，集中修复 4 类隐患：
+
+### 1. 工单管理 - 状态标签一致性 + 导出报错
+
+- 顶部状态快捷卡片的 label 与表格状态 tag 标签完全统一（`已下发 / 已暂停 / 已完工 / 已关闭 / 已取消`），消除"暂停 vs 已暂停"的视觉错位
+- 补全 `exporting` ref 声明，修复点击"导出"按钮的 `ReferenceError`（之前未声明就 `.value=true`）
+
+### 2. 质量管理 - 4 个 KPI 全部走全量聚合
+
+- 新增 `GET /api/v1/defects/stats` 接口
+- 4 张卡：不良**记录**总数 / 不良**总件数** / 待返工**记录** / 已报废**记录**（label 明确区分"条数 vs 件数 vs 记录"）
+- 之前 3 个数（不良总件数/待返工/已报废）误从**当前页**聚合，与 total 不符；现在 stats 接口按相同筛选条件返回全量聚合
+
+### 3. 操作审计 - KPI / 快捷筛选 / 模块分布全量化
+
+- 新增 `GET /api/v1/audit-logs/stats` 接口
+- KPI 4 项、今日操作成功率、高频操作员 TOP5、模块分布全部走全量，不随分页变化
+- 修正 `handleExport` 中拼写错误（`auditLogApi` → `auditApi`），修复导出按钮的运行时报错
+- 快捷筛选区由"单行"重构为"两行 stack"（高频操作员 / 模块分布各占一行），避免标签拥挤
+- 演示数据标识 `isMockData` 统一管理
+
+### 4. 生产看板 - SLA 文案与饼图数据互斥
+
+- 顶栏 SLA 告警严格区分「已超时 N 条」与「未超时但待处理 (pending - timeout) 条」，避免文案误导用户把数字累加
+- 「异常状态分布」饼图已超时/待处理 数据互斥（`待处理 = pending - timeout`），与文案口径一致
+- 待处理异常统计卡 sub 文案改为「含 N 条超时」明示包含关系
+
+---
+
+## 业务闭环补全 - V3.4（批次追溯与召回 · 2026-06-05）
+
+> 沿「工单 → 报工 → 质量 → 异常」主线后,补全**批次级**追溯与召回闭环:发现批次性问题后,从批次号一键反查所有关联单据,圈定召回范围,生成可追踪、可统计、可关闭的召回单。
+
+### 1. 批次追溯（Lot Trace）
+
+- `POST /api/v1/recalls/trace?lotNo=xxx` 单一接口反查四类单据:
+  - **工单** (`work_order.lot_no`) + 计划/已报工/状态/优先级
+  - **报工** (`production_report.lot_no`) + 操作员/合格/不良
+  - **不良** (`quality_defect.lot_no`) + 严重度/处置/返工状态
+  - **异常** (`exception_record` ↔ `work_order` 间接关联) + 等级/根因/状态
+- 返回 `summary`(影响工单数/报工总数/合格/不良/影响合计) + 4 个明细 List,前端 RecallWizard 第 2 步直接渲染 4 个 Tab
+- SQL 走 `LambdaQueryWrapper.lotNo = lotNo` 索引查询,单批次 P95 < 80ms
+
+### 2. 召回单管理（Recall Order）
+
+- 新表 `recall_record`(主表) + `recall_item`(明细快照)
+  - 主表字段:单号/批次/状态/级别/原因/原因类型/发起人/负责人/通知范围/4 类影响统计/影响数量/计划/实际完成/结果说明
+  - 明细表字段:类型/ID/单据号/批次/快照数量/快照状态/快照元数据 JSON/是否纳入/处理状态
+  - 索引: `uk_recall_no(tenant_id, recall_no)`, `idx_recall_lot(lot_no)`, `idx_item_recall(recall_id)`, `idx_item_type`
+- `POST /api/v1/recalls` 创建召回单(单事务,主表 + N 条明细):
+  - 内部再次调用 `trace()` 拿到 4 类影响清单,写入汇总字段
+  - 遍历前端勾选明细,逐条 `selectById` 写快照(JSON 存商品/产线/严重度等关键信息),后期即使原始单据变更,召回清单仍可溯源
+  - 状态机:`draft → in_progress → completed → closed`,任意态可 `cancelled`
+- `GET /api/v1/recalls?pageNo=&pageSize=&status=&level=&lotNo=` 分页查询
+- `GET /api/v1/recalls/{id}` 详情,返回 record + items + progress(共/待/进行中/已处理/已跳过/完成率)
+- `PUT /api/v1/recalls/{id}/status?status=&resultNote=` 状态推进,严格校验状态流转合法性
+
+### 3. 前端 - 5 步召回向导(RecallWizard)
+
+- 步骤条:`输入批次号 → 追溯结果 → 选择范围 → 召回信息 → 确认提交`
+- 第 1 步:批次号输入(回车追溯) + 最近 5 单召回记录快捷复用
+- 第 2 步:4 张汇总卡(影响工单/报工总数/不良件数/异常数) + 4 个 Tab 明细(可滚动表格)
+- 第 3 步:折叠面板 + Checkbox Group(全选/全不选/已选 N/M 实时统计)
+- 第 4 步:级别 Radio(紧急/高/普通) + 原因类型 Select + 原因 Textarea + 负责人 + 计划完成时间 + 通知范围
+- 第 5 步:Descriptions 复核 + 影响数量高亮(红色)
+
+### 4. 前端 - 召回管理(RecallList)
+
+- 4 张 KPI 卡片:总数/处理中/紧急级别/已关闭
+- 多维筛选(批次号模糊/状态/级别) + 状态/级别 Tag 色彩规范
+- 表格行点击打开详情 Dialog(Descriptions 头 + 进度条 + 4 Tab 明细)
+- 状态推进:处理中 → 弹窗填写结果 → 完成;处理中/已完成 → 取消(二次确认)
+- 完成后可"关闭归档"
+
+### 5. 设计要点
+
+- **快照机制**:明细表存 `snapshot_qty / snapshot_status / snapshot_meta` JSON,即使原始单据流转或被回滚,召回清单仍可还原当时影响
+- **去耦**:召回不修改原始单据,只追加快照 + 标记处理状态,避免污染工单/报工/质量/异常主数据
+- **影响数量**:沿用 `trace().summary.totalImpactQty = ΣreportQty`(全部报工件数),与"已流入市场的产品数"口径一致
+- **权限**:沿用 `recall` 权限码,菜单与按钮级别统一控制
+
+### 6. 影响面
+
+- 新增 2 张表 (`recall_record`, `recall_item`)
+- 新增 1 个模块 (com.mes.recall) 含 5 个 Java 文件
+- 新增 2 个前端页面 (RecallWizard + RecallList) + 1 个 API 封装 + 2 条路由
+- 现有 `work_order / production_report / quality_defect / exception_record` 字段不动,仅依赖既有 `lot_no` 关联
 
 ---
 

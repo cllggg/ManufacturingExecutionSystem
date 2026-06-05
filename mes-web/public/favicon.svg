@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1e3a8a"/>
+      <stop offset="1" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="steel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#60a5fa"/>
+      <stop offset="1" stop-color="#2563eb"/>
+    </linearGradient>
+    <linearGradient id="amber" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fbbf24"/>
+      <stop offset="1" stop-color="#f59e0b"/>
+    </linearGradient>
+  </defs>
+
+  <!-- 六边形外框 - 工业感 -->
+  <path d="M32 3 L57 17 L57 47 L32 61 L7 47 L7 17 Z"
+        fill="url(#bg)" stroke="url(#steel)" stroke-width="2"/>
+
+  <!-- 内部装饰线 - 体现精加工/数据流 -->
+  <path d="M14 32 H50" stroke="#3b82f6" stroke-width="0.8" stroke-dasharray="2 2" opacity="0.55"/>
+  <path d="M32 14 V50" stroke="#3b82f6" stroke-width="0.8" stroke-dasharray="2 2" opacity="0.35"/>
+
+  <!-- 齿轮 (工业制造核心元素) -->
+  <g transform="translate(32 32)">
+    <g fill="url(#steel)">
+      <!-- 8 个齿 -->
+      <rect x="-2" y="-15" width="4" height="5" rx="0.6"/>
+      <rect x="-2" y="10" width="4" height="5" rx="0.6"/>
+      <rect x="-15" y="-2" width="5" height="4" rx="0.6"/>
+      <rect x="10" y="-2" width="5" height="4" rx="0.6"/>
+      <rect transform="rotate(45)" x="-2" y="-15" width="4" height="5" rx="0.6"/>
+      <rect transform="rotate(45)" x="-2" y="10" width="4" height="5" rx="0.6"/>
+      <rect transform="rotate(45)" x="-15" y="-2" width="5" height="4" rx="0.6"/>
+      <rect transform="rotate(45)" x="10" y="-2" width="5" height="4" rx="0.6"/>
+    </g>
+    <!-- 齿轮中心 -->
+    <circle r="10" fill="#0f172a" stroke="url(#amber)" stroke-width="1.6"/>
+    <!-- M 字母 (MES) -->
+    <path d="M-6 4 V-4 L-3 1 L0 -4 V4" stroke="url(#amber)" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <!-- 顶部高光 (金属反光) -->
+  <path d="M10 14 L32 6 L54 14" stroke="url(#steel)" stroke-width="1" opacity="0.4" fill="none"/>
+</svg>
