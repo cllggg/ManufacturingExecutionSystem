@@ -1,5 +1,5 @@
 <template>
-  <el-dialog v-model="visible" title="登记不良" width="560px" :close-on-click-modal="false" destroy-on-close>
+  <el-dialog v-model="visible" title="登记不良" width="560px" :close-on-click-modal="false" destroy-on-close @keyup.enter="handleSubmit">
     <!-- 操作指引 -->
     <el-alert
       title="登记不良品信息，选择不良代码并明确责任分类（物料/制程/设计）和处理方式（返工/报废等）。"
@@ -9,7 +9,7 @@
       class="guide-banner"
     />
 
-    <el-form ref="formRef" :model="form" :rules="rules" label-width="110px" style="margin-top: 16px;">
+    <el-form ref="formRef" :model="form" :rules="rules" label-width="110px" class="mt-16">
       <!-- 关联工单 -->
       <el-form-item label="关联工单" prop="workOrderId">
         <el-select
@@ -31,6 +31,12 @@
             </div>
           </el-option>
         </el-select>
+        <!-- V3.10 - 工单选定后展示批次/产线回填,提升可追溯性 -->
+        <div v-if="currentWorkOrder" class="wo-context">
+          <el-tag size="small" type="success" effect="plain">批次 {{ form.lotNo || '—' }}</el-tag>
+          <el-tag size="small" type="warning" effect="plain">产线 {{ currentWorkOrder.lineName || (form.lineId ? '#' + form.lineId : '—') }}</el-tag>
+          <span class="wo-hint">批次/产线将自动关联,便于后续召回反查</span>
+        </div>
       </el-form-item>
 
       <!-- 不良代码 -->
@@ -129,7 +135,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, watch } from 'vue'
+import { ref, reactive, watch, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import { CircleClose, Warning, Edit, QuestionFilled, Refresh, Delete, Check, Clock } from '@element-plus/icons-vue'
@@ -163,7 +169,22 @@ const form = reactive({
   defectQty: 1,
   responsibilityType: 'process',
   disposition: 'rework',
-  reasonDesc: ''
+  reasonDesc: '',
+  // V3.10 - 工单关联字段(选工单后自动回填,保证批次召回可定位)
+  lotNo: '' as string,
+  lineId: undefined as number | undefined
+})
+
+// V3.10 - 监听工单变化,自动回填 lotNo/lineId
+const currentWorkOrder = computed(() => workOrders.value.find((w: any) => w.id === form.workOrderId))
+watch(currentWorkOrder, (wo) => {
+  if (wo) {
+    form.lotNo = wo.lotNo || ''
+    form.lineId = wo.lineId
+  } else {
+    form.lotNo = ''
+    form.lineId = undefined
+  }
 })
 
 const rules: FormRules = {
@@ -208,7 +229,10 @@ const handleSubmit = async () => {
       defectQty: form.defectQty,
       responsibilityType: form.responsibilityType,
       disposition: form.disposition,
-      reasonDesc: form.reasonDesc
+      reasonDesc: form.reasonDesc,
+      // V3.10 - 携带批次/产线信息,保证召回能反查
+      lotNo: form.lotNo,
+      lineId: form.lineId
     })
     ElMessage.success('不良登记成功')
     visible.value = false
@@ -236,6 +260,21 @@ const handleSubmit = async () => {
 .wo-product {
   color: #606266;
   font-size: 12px;
+}
+
+/* V3.10 - 工单上下文(批次/产线)回填展示 */
+.wo-context {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 6px 10px;
+  background: #f5f7fa;
+  border-radius: 4px;
+}
+.wo-hint {
+  font-size: 12px;
+  color: #909399;
 }
 
 .dc-option {

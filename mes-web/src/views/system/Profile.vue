@@ -23,7 +23,7 @@
           </div>
         </el-card>
 
-        <el-card shadow="hover" class="stat-card" style="margin-top: 16px">
+        <el-card shadow="hover" class="stat-card">
           <template #header>
             <span class="section-title">数据范围</span>
           </template>
@@ -69,7 +69,7 @@
         </el-card>
 
         <!-- 修改密码 -->
-        <el-card shadow="hover" class="stat-card" style="margin-top: 16px">
+        <el-card shadow="hover" class="stat-card">
           <template #header>
             <span class="section-title">修改密码</span>
           </template>
@@ -92,7 +92,7 @@
         </el-card>
 
         <!-- 我的权限 -->
-        <el-card shadow="hover" class="stat-card" style="margin-top: 16px">
+        <el-card shadow="hover" class="stat-card">
           <template #header>
             <div class="card-header-row">
               <span class="section-title">我的权限（{{ permCount }} 项）</span>
@@ -103,7 +103,7 @@
             <el-tag
               v-for="p in filteredPerms"
               :key="p"
-              :type="p.includes('*') ? 'danger' : ''"
+              :type="p.includes('*') ? 'danger' : 'info'"
               effect="plain"
               class="perm-tag"
             >{{ p }}</el-tag>

@@ -1,5 +1,6 @@
 package com.mes.quality.controller;
 
+import com.mes.common.aspect.AuditLog;
 import com.mes.common.response.PageResult;
 import com.mes.common.response.R;
 import com.mes.quality.domain.QualityDefectCreateDTO;
@@ -35,6 +36,7 @@ public class QualityDefectController {
                 keyword, responsibilityType, disposition, startDate, endDate));
     }
 
+    @AuditLog(module = "质量管理", action = "创建不良记录", businessType = "CREATE")
     @PostMapping
     @PreAuthorize("hasAuthority('quality:create') or hasAuthority('*:*:*')")
     public R<QualityDefectEntity> create(@Valid @RequestBody QualityDefectCreateDTO dto) {
@@ -48,6 +50,7 @@ public class QualityDefectController {
      * @param status  复检状态 in_progress/completed/failed
      * @param result  复检结论
      */
+    @AuditLog(module = "质量管理", action = "不良返工复检", businessType = "REWORK")
     @PutMapping("/{defectId}/rework")
     @PreAuthorize("hasAuthority('quality:rework') or hasAuthority('*:*:*')")
     public R<QualityDefectEntity> closeRework(@PathVariable Long defectId,

@@ -190,7 +190,7 @@
       </el-card>
     </div>
 
-    <div class="charts-row" style="margin-top: 16px;">
+    <div class="charts-row">
       <el-card class="chart-card chart-card-wide" shadow="hover">
         <template #header>
           <div class="card-header-row">
@@ -211,7 +211,7 @@
       </el-card>
     </div>
 
-    <div class="charts-row" style="margin-top: 16px;">
+    <div class="charts-row">
       <el-card class="chart-card" shadow="hover">
         <template #header>
           <div class="card-header-row">
@@ -236,11 +236,49 @@
       </el-card>
     </div>
 
-    <div class="charts-row" style="margin-top: 16px;">
+    <div class="charts-row">
       <el-card class="chart-card" shadow="hover">
         <template #header><span class="section-title">异常等级分布</span></template>
         <div class="chart-container">
           <v-chart :option="exceptionLevelOption" style="height: 280px" />
+        </div>
+      </el-card>
+      <!-- V3.7 工序良率柱图 -->
+      <el-card class="chart-card" shadow="hover">
+        <template #header>
+          <div class="card-header-row">
+            <span class="section-title">工序良率 Top10（近 30 天）</span>
+            <el-tag v-if="operationQuality.length === 0" type="info" size="small" effect="plain">暂无工序报工数据</el-tag>
+            <el-radio-group v-model="opDays" size="small" @change="loadOperationQuality">
+              <el-radio-button :value="7">7日</el-radio-button>
+              <el-radio-button :value="30">30日</el-radio-button>
+              <el-radio-button :value="90">90日</el-radio-button>
+            </el-radio-group>
+          </div>
+        </template>
+        <div class="chart-container">
+          <v-chart :option="operationQualityOption" style="height: 280px" />
+        </div>
+      </el-card>
+      <!-- V3.9 设备 OEE 排行 -->
+      <el-card class="chart-card" shadow="hover">
+        <template #header>
+          <div class="card-header-row">
+            <span class="section-title">设备 OEE 排行（近 30 天）</span>
+            <el-tag v-if="equipmentOEE.length === 0" type="info" size="small" effect="plain">暂无设备报工数据</el-tag>
+            <el-radio-group v-model="eqDays" size="small" @change="loadEquipmentOEE">
+              <el-radio-button :value="7">7日</el-radio-button>
+              <el-radio-button :value="30">30日</el-radio-button>
+              <el-radio-button :value="90">90日</el-radio-button>
+            </el-radio-group>
+            <!-- V3.11 - 跳转到设备 OEE 深钻页 -->
+            <el-button text type="primary" size="small" @click="$router.push('/equipment-oee')">
+              <el-icon><DataAnalysis /></el-icon>设备深钻
+            </el-button>
+          </div>
+        </template>
+        <div class="chart-container">
+          <v-chart :option="equipmentOEEOption" style="height: 280px" />
         </div>
       </el-card>
       <el-card class="chart-card" shadow="hover">
@@ -309,6 +347,12 @@ const loaded = ref(false)
 const lineStatus = ref<any[]>([])
 const trendDays = ref(7)
 const defectTopLimit = 5
+// V3.7 工序良率图
+const opDays = ref(30)
+const operationQuality = ref<any[]>([])
+// V3.9 设备 OEE 排行
+const eqDays = ref(30)
+const equipmentOEE = ref<any[]>([])
 const trendData = ref<any[]>([])
 const defectTopData = ref<any[]>([])
 const lineUtilData = ref<any[]>([])
@@ -526,6 +570,114 @@ const exceptionLevelOption = computed(() => {
   })
 })
 
+// V3.7 工序良率柱图(双 y 轴:左=良率%,右=报工数)
+const operationQualityOption = computed(() => {
+  const p = paletteOf()
+  const data = operationQuality.value || []
+  if (data.length === 0) {
+    return applyEchartsTheme({
+      title: { text: '尚无工序报工数据,请先在工单上做工序报工', left: 'center', top: 'middle', textStyle: { color: p.textSub, fontSize: 13, fontWeight: 'normal' } }
+    })
+  }
+  const names = data.map(d => d.operationName || `工序#${d.operationId}`)
+  const yields = data.map(d => Number(d.yieldRate ?? 0))
+  const qty = data.map(d => Number(d.reportQty ?? 0))
+  // 良率<90 标红,90-95 标黄,>95 标绿
+  const colors = yields.map(v => v >= 95 ? p.success : v >= 90 ? p.warning : p.danger)
+  return applyEchartsTheme({
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      formatter: (params: any[]) => {
+        const y = params.find(pp => pp.seriesName === '良率')
+        const r = params.find(pp => pp.seriesName === '报工数')
+        const d = data[params[0].dataIndex]
+        return `<b>${params[0].axisValue}</b><br/>` +
+          `良率: <b>${y?.value ?? 0}%</b><br/>` +
+          `报工数: <b>${d.reportQty}</b><br/>` +
+          `合格: ${d.goodQty} / 不良: ${d.defectQty}<br/>` +
+          `报工次数: ${d.reportCount}`
+      }
+    },
+    legend: { bottom: 0, data: ['良率', '报工数'] },
+    grid: { left: 50, right: 50, top: 30, bottom: 40 },
+    xAxis: { type: 'category', data: names, axisLabel: { rotate: 25, color: p.textSub, fontSize: 11 } },
+    yAxis: [
+      { type: 'value', name: '良率(%)', max: 100, axisLabel: { formatter: '{value}%', color: p.textSub } },
+      { type: 'value', name: '报工数', axisLabel: { color: p.textSub } }
+    ],
+    series: [
+      {
+        name: '良率', type: 'bar', yAxisIndex: 0, data: yields.map((v, i) => ({ value: v, itemStyle: { color: colors[i] } })),
+        label: { show: true, position: 'top', formatter: '{c}%', color: p.textSub, fontSize: 10 },
+        barWidth: '40%'
+      },
+      {
+        name: '报工数', type: 'line', yAxisIndex: 1, data: qty,
+        smooth: true, symbol: 'circle', symbolSize: 6, lineStyle: { color: p.info, width: 2 },
+        itemStyle: { color: p.info }
+      }
+    ]
+  })
+})
+
+// V3.9 设备 OEE 柱图(双 y 轴:左=OEE分数,右=报工量)
+const equipmentOEEOption = computed(() => {
+  const p = paletteOf()
+  const data = equipmentOEE.value || []
+  if (data.length === 0) {
+    return applyEchartsTheme({
+      title: { text: '尚无设备报工数据,请先在工单上关联设备报工', left: 'center', top: 'middle', textStyle: { color: p.textSub, fontSize: 13, fontWeight: 'normal' } }
+    })
+  }
+  const names = data.map(d => d.equipmentName || `设备#${d.equipmentId}`)
+  const oees = data.map(d => Number(d.oeeScore ?? 0))
+  const qty = data.map(d => Number(d.reportQty ?? 0))
+  // OEE ≥ 85 绿, 70-85 黄, <70 红 (世界级 85%, 中位 60-70%, 应淘汰 <40%)
+  const colors = oees.map(v => v >= 85 ? p.success : v >= 60 ? p.warning : p.danger)
+  return applyEchartsTheme({
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      formatter: (params: any[]) => {
+        const o = params.find(pp => pp.seriesName === 'OEE')
+        const r = params.find(pp => pp.seriesName === '报工量')
+        const d = data[params[0].dataIndex]
+        return `<b>${params[0].axisValue}</b>` +
+          (d.lineName ? `<br/>产线: ${d.lineName}` : '') +
+          `<br/>OEE: <b>${o?.value ?? 0}</b> (质量 ${d.qualityRate}% × 利用率 ${(Number(d.utilization ?? 0) * 100).toFixed(1)}%)` +
+          `<br/>报工量: <b>${d.reportQty}</b>` +
+          `<br/>合格: ${d.goodQty} / 不良: ${d.defectQty}` +
+          `<br/>报工次数: ${d.reportCount} · 活跃天数: ${d.activeDays}`
+      }
+    },
+    legend: { bottom: 0, data: ['OEE', '报工量'] },
+    grid: { left: 50, right: 50, top: 30, bottom: 40 },
+    xAxis: { type: 'category', data: names, axisLabel: { rotate: 25, color: p.textSub, fontSize: 11 } },
+    yAxis: [
+      { type: 'value', name: 'OEE', max: 100, axisLabel: { formatter: '{value}', color: p.textSub } },
+      { type: 'value', name: '报工量', axisLabel: { color: p.textSub } }
+    ],
+    series: [
+      {
+        name: 'OEE', type: 'bar', yAxisIndex: 0, data: oees.map((v, i) => ({ value: v, itemStyle: { color: colors[i] } })),
+        label: { show: true, position: 'top', formatter: '{c}', color: p.textSub, fontSize: 10 },
+        markLine: {
+          symbol: 'none',
+          lineStyle: { color: p.info, type: 'dashed' },
+          data: [{ yAxis: 85, name: '世界级' }]
+        },
+        barWidth: '40%'
+      },
+      {
+        name: '报工量', type: 'line', yAxisIndex: 1, data: qty,
+        smooth: true, symbol: 'circle', symbolSize: 6, lineStyle: { color: p.info, width: 2 },
+        itemStyle: { color: p.info }
+      }
+    ]
+  })
+})
+
 const goTo = (path: string) => {
   router.push(path)
 }
@@ -599,6 +751,30 @@ const loadAuxiliary = async () => {
     exceptionLevelData.value = r.data.data
   } catch {
     exceptionLevelData.value = null
+  }
+  // V3.7 工序良率
+  loadOperationQuality()
+  // V3.9 设备 OEE
+  loadEquipmentOEE()
+}
+
+// V3.7 加载工序良率
+const loadOperationQuality = async () => {
+  try {
+    const r = await dashboardApi.operationQuality(opDays.value)
+    operationQuality.value = r.data.data || []
+  } catch {
+    operationQuality.value = []
+  }
+}
+
+// V3.9 加载设备 OEE
+const loadEquipmentOEE = async () => {
+  try {
+    const r = await dashboardApi.equipmentOEE(eqDays.value)
+    equipmentOEE.value = r.data.data || []
+  } catch {
+    equipmentOEE.value = []
   }
 }
 

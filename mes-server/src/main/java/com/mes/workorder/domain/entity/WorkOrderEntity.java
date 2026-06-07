@@ -32,6 +32,10 @@ public class WorkOrderEntity {
     private LocalDateTime actualStartTime;
     private LocalDateTime actualEndTime;
     private String pauseReason;
+    /** V4.0 暂停类型：material_shortage, equipment_fault, quality_issue, manpower_shortage, other */
+    private String pauseType;
+    /** V4.1 暂停前状态，用于恢复时精确还原 */
+    private String prePauseStatus;
     private String cancelReason;
     private String remark;
     private String source;

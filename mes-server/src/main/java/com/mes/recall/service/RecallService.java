@@ -6,9 +6,14 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.mes.common.exception.BizException;
 import com.mes.common.exception.ErrorCode;
 import com.mes.common.response.PageResult;
+import com.mes.common.security.CurrentUser;
 import com.mes.common.util.RedisSequenceGenerator;
 import com.mes.exception.domain.entity.ExceptionRecordEntity;
 import com.mes.exception.repository.ExceptionRecordMapper;
+import com.mes.exceptiontype.domain.entity.ExceptionTypeEntity;
+import com.mes.exceptiontype.repository.ExceptionTypeMapper;
+import com.mes.masterdata.domain.entity.DefectCodeEntity;
+import com.mes.masterdata.repository.DefectCodeMapper;
 import com.mes.quality.domain.entity.QualityDefectEntity;
 import com.mes.quality.repository.QualityDefectMapper;
 import com.mes.recall.domain.LotTraceVO;
@@ -30,7 +35,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
@@ -48,6 +55,8 @@ public class RecallService {
     private final ProductionReportMapper reportMapper;
     private final QualityDefectMapper defectMapper;
     private final ExceptionRecordMapper exceptionMapper;
+    private final DefectCodeMapper defectCodeMapper;
+    private final ExceptionTypeMapper exceptionTypeMapper;
     private final RedisSequenceGenerator redisSequenceGenerator;
 
     private static final String TENANT_ID = "default";
@@ -77,28 +86,37 @@ public class RecallService {
         vo.setWorkOrders(woItems);
         summary.setWorkOrderCount(woItems.size());
 
+        // 构建 workOrderId -> WorkOrderEntity 映射，用于后续关联查询
+        Map<Long, WorkOrderEntity> woMap = workOrders.stream()
+                .collect(Collectors.toMap(WorkOrderEntity::getId, w -> w, (a, b) -> a));
+
         // 2) 报工
         List<ProductionReportEntity> reports = reportMapper.selectList(
                 new LambdaQueryWrapper<ProductionReportEntity>()
                         .eq(ProductionReportEntity::getLotNo, lot)
                         .orderByDesc(ProductionReportEntity::getReportTime));
-        List<LotTraceVO.ReportItem> reportItems = reports.stream().map(this::toReportItem).collect(Collectors.toList());
+        List<LotTraceVO.ReportItem> reportItems = reports.stream()
+                .map(r -> toReportItem(r, woMap))
+                .collect(Collectors.toList());
         vo.setReports(reportItems);
         summary.setReportCount(reportItems.size());
         summary.setTotalReportedQty(sumBigDecimal(reportItems, r -> r.getReportQty()));
         summary.setTotalGoodQty(sumBigDecimal(reportItems, r -> r.getGoodQty()));
         summary.setTotalDefectQty(sumBigDecimal(reportItems, r -> r.getDefectQty()));
 
-        // 3) 不良
+        // 3) 不良 - 批量加载不良代码
         List<QualityDefectEntity> defects = defectMapper.selectList(
                 new LambdaQueryWrapper<QualityDefectEntity>()
                         .eq(QualityDefectEntity::getLotNo, lot)
                         .orderByDesc(QualityDefectEntity::getCreatedTime));
-        List<LotTraceVO.DefectItem> defectItems = defects.stream().map(this::toDefectItem).toList();
+        Map<Long, DefectCodeEntity> defectCodeMap = loadDefectCodeMap(defects);
+        List<LotTraceVO.DefectItem> defectItems = defects.stream()
+                .map(d -> toDefectItem(d, woMap, defectCodeMap))
+                .toList();
         vo.setDefects(defectItems);
         summary.setDefectCount(defectItems.size());
 
-        // 4) 异常（按 work_order_id 反查：异常表暂未挂 lotNo，走 work_order 关联）
+        // 4) 异常 - 批量加载异常类型
         List<LotTraceVO.ExceptionItem> exceptionItems = new ArrayList<>();
         if (!workOrders.isEmpty()) {
             List<Long> woIds = workOrders.stream().map(WorkOrderEntity::getId).toList();
@@ -106,7 +124,10 @@ public class RecallService {
                     new LambdaQueryWrapper<ExceptionRecordEntity>()
                             .in(ExceptionRecordEntity::getWorkOrderId, woIds)
                             .orderByDesc(ExceptionRecordEntity::getReportedTime));
-            exceptionItems = exceptions.stream().map(this::toExceptionItem).toList();
+            Map<Long, ExceptionTypeEntity> exTypeMap = loadExceptionTypeMap(exceptions);
+            exceptionItems = exceptions.stream()
+                    .map(e -> toExceptionItem(e, woMap, exTypeMap))
+                    .toList();
         }
         vo.setExceptions(exceptionItems);
         summary.setExceptionCount(exceptionItems.size());
@@ -119,6 +140,34 @@ public class RecallService {
                 lot, summary.getWorkOrderCount(), summary.getReportCount(),
                 summary.getDefectCount(), summary.getExceptionCount());
         return vo;
+    }
+
+    /**
+     * 批量加载不良代码映射
+     */
+    private Map<Long, DefectCodeEntity> loadDefectCodeMap(List<QualityDefectEntity> defects) {
+        List<Long> codeIds = defects.stream()
+                .map(QualityDefectEntity::getDefectCodeId)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        if (codeIds.isEmpty()) return Map.of();
+        return defectCodeMapper.selectBatchIds(codeIds).stream()
+                .collect(Collectors.toMap(DefectCodeEntity::getId, c -> c, (a, b) -> a));
+    }
+
+    /**
+     * 批量加载异常类型映射
+     */
+    private Map<Long, ExceptionTypeEntity> loadExceptionTypeMap(List<ExceptionRecordEntity> exceptions) {
+        List<Long> typeIds = exceptions.stream()
+                .map(ExceptionRecordEntity::getExceptionTypeId)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        if (typeIds.isEmpty()) return Map.of();
+        return exceptionTypeMapper.selectBatchIds(typeIds).stream()
+                .collect(Collectors.toMap(ExceptionTypeEntity::getId, t -> t, (a, b) -> a));
     }
 
     // ========== 创建召回单 ==========
@@ -160,10 +209,10 @@ public class RecallService {
         record.setTotalDefects(trace.getSummary().getDefectCount());
         record.setTotalExceptions(trace.getSummary().getExceptionCount());
         record.setTotalImpactQty(trace.getSummary().getTotalImpactQty());
-        record.setInitiatorId(1L);
+        record.setInitiatorId(CurrentUser.id());
         record.setInitiatorName("当前用户");
         record.setTenantId(TENANT_ID);
-        record.setCreatedBy(1L);
+        record.setCreatedBy(CurrentUser.id());
         record.setCreatedTime(LocalDateTime.now());
         recallRecordMapper.insert(record);
         log.info("Recall created: no={}, lot={}, level={}, items={}",
@@ -270,7 +319,7 @@ public class RecallService {
         if (resultNote != null && !resultNote.trim().isEmpty()) {
             entity.setResultNote(resultNote);
         }
-        entity.setUpdatedBy(1L);
+        entity.setUpdatedBy(CurrentUser.id());
         entity.setUpdatedTime(LocalDateTime.now());
         recallRecordMapper.updateById(entity);
         log.info("Recall status updated: no={}, {}->{}", entity.getRecallNo(), cur, newStatus);
@@ -370,13 +419,14 @@ public class RecallService {
         return i;
     }
 
-    private LotTraceVO.ReportItem toReportItem(ProductionReportEntity e) {
+    private LotTraceVO.ReportItem toReportItem(ProductionReportEntity e, Map<Long, WorkOrderEntity> woMap) {
         LotTraceVO.ReportItem i = new LotTraceVO.ReportItem();
         i.setId(e.getId());
         i.setReportNo(e.getReportNo());
         i.setWorkOrderId(e.getWorkOrderId());
-        i.setWorkOrderNo(null); // 实体无该字段,UI 端可基于 workOrderId 补查
-        i.setProductName(null);
+        WorkOrderEntity wo = e.getWorkOrderId() != null ? woMap.get(e.getWorkOrderId()) : null;
+        i.setWorkOrderNo(wo != null ? wo.getWorkOrderNo() : null);
+        i.setProductName(wo != null ? wo.getProductName() : null);
         i.setEmployeeName(e.getEmployeeId() == null ? null : "员工#" + e.getEmployeeId());
         i.setReportQty(e.getReportQty());
         i.setGoodQty(e.getGoodQty());
@@ -385,14 +435,16 @@ public class RecallService {
         return i;
     }
 
-    private LotTraceVO.DefectItem toDefectItem(QualityDefectEntity e) {
+    private LotTraceVO.DefectItem toDefectItem(QualityDefectEntity e, Map<Long, WorkOrderEntity> woMap, Map<Long, DefectCodeEntity> codeMap) {
         LotTraceVO.DefectItem i = new LotTraceVO.DefectItem();
         i.setId(e.getId());
         i.setDefectRecordNo(e.getDefectRecordNo());
-        i.setDefectCode(e.getDefectCodeId() == null ? null : "代码#" + e.getDefectCodeId());
-        i.setDefectName(null);
+        DefectCodeEntity dc = e.getDefectCodeId() != null ? codeMap.get(e.getDefectCodeId()) : null;
+        i.setDefectCode(dc != null ? dc.getCode() : (e.getDefectCodeId() == null ? null : "代码#" + e.getDefectCodeId()));
+        i.setDefectName(dc != null ? dc.getName() : null);
         i.setWorkOrderId(e.getWorkOrderId());
-        i.setWorkOrderNo(null);
+        WorkOrderEntity wo = e.getWorkOrderId() != null ? woMap.get(e.getWorkOrderId()) : null;
+        i.setWorkOrderNo(wo != null ? wo.getWorkOrderNo() : null);
         i.setDefectQty(e.getDefectQty());
         i.setSeverity(e.getSeverity());
         i.setDisposition(e.getDisposition());
@@ -401,15 +453,17 @@ public class RecallService {
         return i;
     }
 
-    private LotTraceVO.ExceptionItem toExceptionItem(ExceptionRecordEntity e) {
+    private LotTraceVO.ExceptionItem toExceptionItem(ExceptionRecordEntity e, Map<Long, WorkOrderEntity> woMap, Map<Long, ExceptionTypeEntity> typeMap) {
         LotTraceVO.ExceptionItem i = new LotTraceVO.ExceptionItem();
         i.setId(e.getId());
         i.setExceptionNo(e.getExceptionNo());
-        i.setExceptionType(e.getExceptionTypeId() == null ? null : "类型#" + e.getExceptionTypeId());
+        ExceptionTypeEntity et = e.getExceptionTypeId() != null ? typeMap.get(e.getExceptionTypeId()) : null;
+        i.setExceptionType(et != null ? et.getName() : (e.getExceptionTypeId() == null ? null : "类型#" + e.getExceptionTypeId()));
         i.setExceptionLevel(e.getExceptionLevel());
         i.setCurrentLevel(e.getCurrentLevel());
         i.setWorkOrderId(e.getWorkOrderId());
-        i.setWorkOrderNo(null);
+        WorkOrderEntity wo = e.getWorkOrderId() != null ? woMap.get(e.getWorkOrderId()) : null;
+        i.setWorkOrderNo(wo != null ? wo.getWorkOrderNo() : null);
         i.setStatus(e.getStatus());
         i.setRootCause(e.getRootCause());
         i.setDescription(e.getDescription());

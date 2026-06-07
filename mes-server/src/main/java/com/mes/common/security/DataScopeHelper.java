@@ -27,14 +27,14 @@ public final class DataScopeHelper {
         String a = (alias == null || alias.isEmpty()) ? "" : (alias + ".");
 
         if ("team".equalsIgnoreCase(scope) && myTeam != null) {
-            qw.apply(a + teamColumn + " = " + myTeam);
+            qw.apply(a + teamColumn + " = {0}", myTeam);
         } else if ("self".equalsIgnoreCase(scope)) {
             if (selfAsTeam) {
                 // self 也按班组过滤（适用于"操作工看他产线上的工单"）
-                if (myTeam != null) qw.apply(a + teamColumn + " = " + myTeam);
+                if (myTeam != null) qw.apply(a + teamColumn + " = {0}", myTeam);
                 else qw.apply("1=0");
             } else if (ownerColumn != null) {
-                if (myEmp != null) qw.apply(a + ownerColumn + " = " + myEmp);
+                if (myEmp != null) qw.apply(a + ownerColumn + " = {0}", myEmp);
                 else qw.apply("1=0");
             } else {
                 qw.apply("1=0");

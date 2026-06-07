@@ -1,5 +1,5 @@
 <template>
-  <el-dialog v-model="visible" title="上报生产异常" width="580px" :close-on-click-modal="false" destroy-on-close>
+  <el-dialog v-model="visible" title="上报生产异常" width="580px" :close-on-click-modal="false" destroy-on-close @keyup.enter="handleSubmit">
     <!-- 操作指引 -->
     <el-alert
       title="及时上报生产异常，选择异常类型和等级，可关联暂停相关工单。异常处理流程：上报 → 受理 → 处理 → 关闭。"
@@ -9,7 +9,7 @@
       class="guide-banner"
     />
 
-    <el-form ref="formRef" :model="form" :rules="rules" label-width="110px" style="margin-top: 16px;">
+    <el-form ref="formRef" :model="form" :rules="rules" label-width="110px" class="mt-16">
       <!-- 异常类型 -->
       <el-form-item label="异常类型" prop="exceptionTypeId">
         <el-select v-model="form.exceptionTypeId" placeholder="选择异常类型（可搜索）" style="width: 100%" filterable>

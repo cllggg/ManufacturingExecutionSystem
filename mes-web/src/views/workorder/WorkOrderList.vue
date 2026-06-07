@@ -12,7 +12,7 @@
 
     <!-- 操作指引横幅 -->
     <el-alert
-      title="工单生命周期：草稿 → 下发 → 开工(生产中) → 完工 → 关闭 | 可暂停/恢复/取消"
+      title="工单生命周期：草稿 → 下发 → 开工(待首件确认) → 生产中 → 完工 → 关闭 | 可暂停/恢复/取消"
       type="info"
       show-icon
       :closable="true"
@@ -40,6 +40,7 @@
           <el-select v-model="query.status" clearable placeholder="全部" style="width: 140px;">
             <el-option label="草稿" value="draft" />
             <el-option label="已下发" value="released" />
+            <el-option label="待首件确认" value="first_piece_pending" />
             <el-option label="生产中" value="in_process" />
             <el-option label="已暂停" value="paused" />
             <el-option label="已完工" value="completed" />
@@ -57,6 +58,9 @@
         </el-form-item>
         <el-form-item label="关键词">
           <el-input v-model="query.keyword" placeholder="工单号/产品编码/名称" clearable style="width: 200px;" @keyup.enter="handleSearch" />
+        </el-form-item>
+        <el-form-item label="批次号">
+          <el-input v-model="query.lotNo" placeholder="批次号" style="width: 140px;" clearable @keyup.enter="handleSearch" />
         </el-form-item>
         <el-form-item>
           <el-button type="primary" @click="handleSearch">查询</el-button>
@@ -95,7 +99,7 @@
           <div class="skel-cell skel-action" />
         </div>
       </div>
-      <el-table v-else :data="tableData" v-loading="loading" stripe style="width: 100%" :empty-text="emptyText" highlight-current-row
+      <el-table v-if="!loading && tableData.length > 0" :data="tableData" v-loading="loading" stripe style="width: 100%" :empty-text="emptyText" highlight-current-row
         @header-dragend="tablePrefs.saveColumnWidth(...arguments as any)"
         @sort-change="onSortChange"
       >
@@ -137,13 +141,40 @@
             <el-progress :percentage="Math.min(Number(row.progressPercent) || 0, 100)" :status="row.progressPercent >= 100 ? 'success' : ''" />
           </template>
         </el-table-column>
+        <!-- V3.7 工序进度(简易可视化) -->
+        <el-table-column label="工序进度" width="200">
+          <template #default="{ row }">
+            <div v-if="row.routingProgress?.hasRouting" class="routing-mini">
+              <div class="rm-text">
+                <span class="rm-name">{{ row.routingProgress.routingName }}</span>
+                <span class="rm-stat">
+                  {{ row.routingProgress.items.filter((x: any) => x.status === 'completed').length }}
+                  / {{ row.routingProgress.items.length }}
+                </span>
+              </div>
+              <div class="rm-bar">
+                <div
+                  v-for="(it, idx) in row.routingProgress.items"
+                  :key="idx"
+                  class="rm-cell"
+                  :class="['rm-' + it.status, { 'rm-current': it.isCurrent }]"
+                  :title="`${it.seqNo}. ${it.operationName} (${it.status})`"
+                ></div>
+              </div>
+              <div v-if="row.routingProgress.currentSeqNo" class="rm-hint">
+                当前: {{ currentOpName(row.routingProgress) }}
+              </div>
+            </div>
+            <span v-else class="text-muted">未配置工艺路线</span>
+          </template>
+        </el-table-column>
         <el-table-column label="状态" width="90">
           <template #default="{ row }">
             <el-tag :type="statusTag(row.status)" size="small" effect="dark">{{ statusLabel(row.status) }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column prop="createdTime" label="创建时间" width="170" />
-        <el-table-column label="操作" width="360" fixed="right">
+        <el-table-column label="操作" min-width="360" fixed="right">
           <template #default="{ row }">
             <div class="action-btns">
               <el-button text type="primary" @click="showDetail(row)">详情</el-button>
@@ -232,7 +263,7 @@ const tableData = ref<any[]>([])
 const total = ref(0)
 const showCreate = ref(false)
 
-const query = reactive({ pageNo: 1, pageSize: 20, status: '', keyword: '', priority: '', sortProp: '', sortOrder: '' })
+const query = reactive({ pageNo: 1, pageSize: 20, status: '', keyword: '', priority: '', lotNo: '', sortProp: '', sortOrder: '' })
 const tablePrefs = useTablePrefs('work-order-list')
 
 const onSortChange = (s: any) => {
@@ -246,9 +277,10 @@ const onSortChange = (s: any) => {
 const statusList = [
   { value: 'draft', label: '草稿', color: '#909399' },
   { value: 'released', label: '已下发', color: '#409eff' },
-  { value: 'in_process', label: '生产中', color: '#e6a23c' },
+  { value: 'first_piece_pending', label: '待首件确认', color: '#e6a23c' },
+  { value: 'in_process', label: '生产中', color: '#67c23a' },
   { value: 'paused', label: '已暂停', color: '#f56c6c' },
-  { value: 'completed', label: '已完工', color: '#67c23a' },
+  { value: 'completed', label: '已完工', color: '#409eff' },
   { value: 'closed', label: '已关闭', color: '#909399' },
   { value: 'cancelled', label: '已取消', color: '#c0c4cc' }
 ]
@@ -260,7 +292,7 @@ const emptyText = computed(() => {
     ? '未找到符合条件的工单，请调整筛选条件'
     : '暂无工单数据，点击「新建工单」开始创建'
 })
-const hasFilter = computed(() => !!(query.keyword || query.status || query.priority))
+const hasFilter = computed(() => !!(query.keyword || query.status || query.priority || query.lotNo))
 const emptySuggestions = computed(() => {
   if (hasFilter.value) {
     return [
@@ -284,7 +316,8 @@ const fetchData = async () => {
   loading.value = true
   try {
     // 合并视图范围参数（lineId/teamId/employeeId）→ 服务端过滤
-    const params = { ...query, ...apiParams.value }
+    // V3.7 携带 withRoutingProgress=true 以渲染「工序进度」列
+    const params = { ...query, ...apiParams.value, withRoutingProgress: true }
     const res = await workOrderApi.page(params)
     tableData.value = res.data.data.records
     total.value = res.data.data.total
@@ -315,6 +348,7 @@ const handleReset = () => {
   query.status = ''
   query.keyword = ''
   query.priority = ''
+  query.lotNo = ''
   query.pageNo = 1
   fetchData()
 }
@@ -458,11 +492,11 @@ const onExport = async () => {
 }
 
 const statusLabel = (s: string) => {
-  const map: any = { draft: '草稿', released: '已下发', in_process: '生产中', paused: '已暂停', completed: '已完工', closed: '已关闭', cancelled: '已取消' }
+  const map: any = { draft: '草稿', released: '已下发', first_piece_pending: '待首件确认', in_process: '生产中', paused: '已暂停', completed: '已完工', closed: '已关闭', cancelled: '已取消' }
   return map[s] || s
 }
 const statusTag = (s: string) => {
-  const map: any = { draft: 'info', released: '', in_process: 'warning', paused: 'danger', completed: 'success', closed: 'info', cancelled: 'danger' }
+  const map: any = { draft: 'info', released: '', first_piece_pending: 'warning', in_process: '', paused: 'danger', completed: 'success', closed: 'info', cancelled: 'danger' }
   return map[s] || 'info'
 }
 const priorityLabel = (p: string) => {
@@ -473,6 +507,13 @@ const priorityLabel = (p: string) => {
 const overRatio = (row: any) => {
   if (!row.planQty || row.planQty <= 0) return 0
   return (Number(row.reportedQty || 0) - Number(row.planQty)) / Number(row.planQty)
+}
+
+// V3.7 工序进度辅助:返回当前应进行工序的中文名
+const currentOpName = (rp: any) => {
+  if (!rp || !rp.items) return ''
+  const cur = rp.items.find((x: any) => x.isCurrent)
+  return cur ? cur.operationName : '已全部完成'
 }
 
 // 完工前置条件：至少一次报工（设计文档 §5.1.6 / 错误码 20006）
@@ -511,6 +552,56 @@ onUnmounted(() => {
 
 <style scoped>
 /* Only page-specific styles, global styles are in src/styles/global.css */
+
+/* V3.7 工序进度(列内嵌迷你可视化) */
+.routing-mini {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.3;
+}
+.rm-text {
+  display: flex;
+  justify-content: space-between;
+  color: #606266;
+}
+.rm-name {
+  font-weight: 600;
+  color: #303133;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 120px;
+}
+.rm-stat {
+  color: #67c23a;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.rm-bar {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+}
+.rm-cell {
+  flex: 1;
+  border-radius: 2px;
+  transition: transform 0.15s;
+}
+.rm-cell:hover { transform: scaleY(1.4); }
+.rm-pending { background: #e4e7ed; }
+.rm-in_progress { background: #e6a23c; }
+.rm-completed { background: #67c23a; }
+.rm-current {
+  outline: 2px solid #409eff;
+  outline-offset: 1px;
+}
+.rm-hint {
+  color: #409eff;
+  font-size: 11px;
+}
+.text-muted { color: #c0c4cc; }
 
 /* F1: 操作列 disabled 按钮弱化提示 */
 .action-btns .el-button.is-disabled {

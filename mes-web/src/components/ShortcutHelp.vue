@@ -11,7 +11,7 @@
     @open="onOpen"
   >
     <div class="sc-header">
-      <el-icon class="sc-icon" color="#409eff" :size="24"><Keyboard /></el-icon>
+      <el-icon class="sc-icon" color="#409eff" :size="24"><Operation /></el-icon>
       <div>
         <h3 class="sc-title">快捷键大全</h3>
         <p class="sc-subtitle">使用键盘快速操作 · 减少鼠标切换</p>
@@ -75,7 +75,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Keyboard, Search, EditPen, Connection, Compass, Document } from '@element-plus/icons-vue'
+import { Operation, Search, EditPen, Connection, Compass, Document } from '@element-plus/icons-vue'
 
 interface Item { zh: string; en: string; keys: string[] }
 interface Category { name: string; icon: any; color: string; items: Item[] }

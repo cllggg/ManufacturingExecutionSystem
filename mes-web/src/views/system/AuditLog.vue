@@ -11,48 +11,56 @@
     </div>
 
     <!-- KPI 概览 -->
-    <div class="stats-row">
-      <el-card class="stat-card total" shadow="hover">
-        <div class="stat-inner">
-          <div class="stat-info">
-            <p class="stat-label">今日操作总数</p>
-            <p class="stat-value count-up">{{ fmtThousands(kpi.todayTotal) }}</p>
-            <p class="stat-sub">含成功 / 失败</p>
+    <el-row :gutter="16" class="stats-row">
+      <el-col :xs="24" :sm="12" :md="6">
+        <el-card class="stat-card total" shadow="hover">
+          <div class="stat-inner">
+            <div class="stat-info">
+              <p class="stat-label">今日操作总数</p>
+              <p class="stat-value count-up">{{ fmtThousands(kpi.todayTotal) }}</p>
+              <p class="stat-sub">含成功 / 失败</p>
+            </div>
+            <el-icon :size="32" class="stat-icon"><Document /></el-icon>
           </div>
-          <el-icon :size="32" class="stat-icon"><Document /></el-icon>
-        </div>
-      </el-card>
-      <el-card class="stat-card success" shadow="hover">
-        <div class="stat-inner">
-          <div class="stat-info">
-            <p class="stat-label">成功操作</p>
-            <p class="stat-value count-up">{{ fmtThousands(kpi.successTotal) }}</p>
-            <p class="stat-sub">成功率 {{ successRate }}%</p>
+        </el-card>
+      </el-col>
+      <el-col :xs="24" :sm="12" :md="6">
+        <el-card class="stat-card success" shadow="hover">
+          <div class="stat-inner">
+            <div class="stat-info">
+              <p class="stat-label">成功操作</p>
+              <p class="stat-value count-up">{{ fmtThousands(kpi.successTotal) }}</p>
+              <p class="stat-sub">成功率 {{ successRate }}%</p>
+            </div>
+            <el-icon :size="32" class="stat-icon"><CircleCheck /></el-icon>
           </div>
-          <el-icon :size="32" class="stat-icon"><CircleCheck /></el-icon>
-        </div>
-      </el-card>
-      <el-card class="stat-card danger" shadow="hover">
-        <div class="stat-inner">
-          <div class="stat-info">
-            <p class="stat-label">失败操作</p>
-            <p class="stat-value count-up">{{ fmtThousands(kpi.failTotal) }}</p>
-            <p class="stat-sub">需关注异常</p>
+        </el-card>
+      </el-col>
+      <el-col :xs="24" :sm="12" :md="6">
+        <el-card class="stat-card danger" shadow="hover">
+          <div class="stat-inner">
+            <div class="stat-info">
+              <p class="stat-label">失败操作</p>
+              <p class="stat-value count-up">{{ fmtThousands(kpi.failTotal) }}</p>
+              <p class="stat-sub">需关注异常</p>
+            </div>
+            <el-icon :size="32" class="stat-icon"><CircleClose /></el-icon>
           </div>
-          <el-icon :size="32" class="stat-icon"><CircleClose /></el-icon>
-        </div>
-      </el-card>
-      <el-card class="stat-card warning" shadow="hover">
-        <div class="stat-inner">
-          <div class="stat-info">
-            <p class="stat-label">活跃操作员</p>
-            <p class="stat-value count-up">{{ fmtThousands(kpi.activeOperators) }}</p>
-            <p class="stat-sub">24 小时内</p>
+        </el-card>
+      </el-col>
+      <el-col :xs="24" :sm="12" :md="6">
+        <el-card class="stat-card warning" shadow="hover">
+          <div class="stat-inner">
+            <div class="stat-info">
+              <p class="stat-label">活跃操作员</p>
+              <p class="stat-value count-up">{{ fmtThousands(kpi.activeOperators) }}</p>
+              <p class="stat-sub">24 小时内</p>
+            </div>
+            <el-icon :size="32" class="stat-icon"><User /></el-icon>
           </div>
-          <el-icon :size="32" class="stat-icon"><User /></el-icon>
-        </div>
-      </el-card>
-    </div>
+        </el-card>
+      </el-col>
+    </el-row>
 
     <!-- 搜索栏 -->
     <el-card shadow="never" class="search-card">
@@ -333,7 +341,7 @@ const topOperators = ref<{ name: string; count: number }[]>([])
 const moduleDist = ref<{ module: string; count: number }[]>([])
 
 const moduleLabel = (m: string) => ({ WORK_ORDER: '工单', REPORT: '报工', QUALITY: '质量', EXCEPTION: '异常', MASTER_DATA: '主数据', AUTH: '登录' } as any)[m] || m
-const moduleTagType = (m: string) => ({ WORK_ORDER: 'primary', REPORT: 'success', QUALITY: 'warning', EXCEPTION: 'danger', MASTER_DATA: 'info', AUTH: '' } as any)[m] || ''
+const moduleTagType = (m: string) => ({ WORK_ORDER: 'primary', REPORT: 'success', QUALITY: 'warning', EXCEPTION: 'danger', MASTER_DATA: 'info', AUTH: 'info' } as any)[m] || 'info'
 
 // 20: 快捷筛选——前 5 高频操作员 + 当前结果模块分布
 // 注：topOperators / moduleDist 来自 fetchStats 注入的全量数据，不随分页变化
@@ -508,6 +516,21 @@ onUnmounted(() => clearInterval(refreshTimer))
 
 <style scoped>
 .audit-page { padding: 0 4px; }
+
+/* KPI 卡片：4列等宽并排 + 副标题样式（确保 HMR 立即生效） */
+.audit-page .stats-row.el-row { margin-bottom: 16px; }
+.audit-page .stats-row .el-col { margin-bottom: 8px; }
+.audit-page .stats-row .stat-card { height: 100%; }
+.audit-page .stat-sub {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin: 4px 0 0;
+  line-height: 1.4;
+}
+@media (max-width: 768px) {
+  .audit-page .stats-row .el-col { width: 50%; }
+}
+
 .table-sub { margin-left: 8px; font-size: 12px; color: var(--text-secondary); }
 .time-mono { font-family: 'SF Mono', 'JetBrains Mono', Consolas, monospace; font-size: 12px; color: var(--text-regular); }
 .duration { font-size: 12px; color: var(--text-secondary); }

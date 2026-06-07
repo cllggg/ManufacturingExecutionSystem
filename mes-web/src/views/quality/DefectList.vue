@@ -28,7 +28,7 @@
           <div class="stat-inner">
             <div class="stat-info">
               <span class="stat-label">不良记录总数</span>
-              <span class="stat-value">{{ stats.totalCount }}</span>
+              <span class="stat-value">{{ stats?.totalCount ?? 0 }}</span>
             </div>
             <el-icon class="stat-icon"><WarningFilled /></el-icon>
           </div>
@@ -39,7 +39,7 @@
           <div class="stat-inner">
             <div class="stat-info">
               <span class="stat-label">不良总件数</span>
-              <span class="stat-value">{{ stats.totalDefectQty }}</span>
+              <span class="stat-value">{{ stats?.totalDefectQty ?? 0 }}</span>
             </div>
             <el-icon class="stat-icon"><Close /></el-icon>
           </div>
@@ -50,7 +50,7 @@
           <div class="stat-inner">
             <div class="stat-info">
               <span class="stat-label">待返工记录</span>
-              <span class="stat-value">{{ stats.reworkCount }}</span>
+              <span class="stat-value">{{ stats?.reworkCount ?? 0 }}</span>
             </div>
             <el-icon class="stat-icon"><Refresh /></el-icon>
           </div>
@@ -61,7 +61,7 @@
           <div class="stat-inner">
             <div class="stat-info">
               <span class="stat-label">已报废记录</span>
-              <span class="stat-value">{{ stats.scrapCount }}</span>
+              <span class="stat-value">{{ stats?.scrapCount ?? 0 }}</span>
             </div>
             <el-icon class="stat-icon"><Delete /></el-icon>
           </div>
@@ -237,7 +237,7 @@
         :title="reworkForm.reworkStatus === 'in_progress' ? '开始复检后需在完成后填写复检结论' : '请填写复检结论（必填）'"
         :type="reworkForm.reworkStatus === 'in_progress' ? 'info' : 'warning'"
         show-icon :closable="false" class="guide-banner" />
-      <el-form :model="reworkForm" label-width="100px" style="margin-top: 16px;">
+      <el-form :model="reworkForm" label-width="100px" class="mt-16">
         <el-form-item label="复检状态">
           <el-radio-group v-model="reworkForm.reworkStatus">
             <el-radio value="in_progress">复检中</el-radio>
@@ -326,11 +326,11 @@ const onSortChange = (s: any) => {
 }
 
 const respLabel = (v: string) => ({ material: '物料', process: '制程', design: '设计', other: '其他' })[v] || v
-const respTag = (v: string) => ({ material: 'danger', process: 'warning', design: 'info', other: '' })[v] || ''
+const respTag = (v: string) => ({ material: 'danger', process: 'warning', design: 'info', other: 'info' })[v] || 'info'
 const dispLabel = (v: string) => ({ rework: '返工', scrap: '报废', concession: '让步接收', pending: '待定' })[v] || v
-const dispTag = (v: string) => ({ rework: 'warning', scrap: 'danger', concession: 'success', pending: 'info' })[v] || ''
+const dispTag = (v: string) => ({ rework: 'warning', scrap: 'danger', concession: 'success', pending: 'info' })[v] || 'info'
 const severityLabel = (v: string) => ({ critical: '致命', major: '严重', minor: '一般' })[v || 'minor'] || (v || '-')
-const severityTag = (v: string) => ({ critical: 'danger', major: 'warning', minor: 'info' })[v || 'minor'] || ''
+const severityTag = (v: string) => ({ critical: 'danger', major: 'warning', minor: 'info' })[v || 'minor'] || 'info'
 const reworkStatusLabel = (v: string) => ({ none: '-', in_progress: '复检中', completed: '已复检', failed: '复检失败' })[v || 'none'] || '-'
 const reworkStatusTag = (v: string) => ({ none: 'info', in_progress: 'warning', completed: 'success', failed: 'danger' })[v || 'none'] || 'info'
 const hasRework = computed(() => tableData.value.some((r: any) => r.disposition === 'rework'))

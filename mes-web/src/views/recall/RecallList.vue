@@ -24,7 +24,7 @@
           <div class="kpi-inner">
             <div class="kpi-info">
               <span class="kpi-label">召回单总数</span>
-              <span class="kpi-value">{{ stats.total }}</span>
+              <span class="kpi-value">{{ stats?.total ?? 0 }}</span>
             </div>
             <el-icon class="kpi-icon"><CircleClose /></el-icon>
           </div>
@@ -35,7 +35,7 @@
           <div class="kpi-inner">
             <div class="kpi-info">
               <span class="kpi-label">处理中</span>
-              <span class="kpi-value">{{ stats.inProgress }}</span>
+              <span class="kpi-value">{{ stats?.inProgress ?? 0 }}</span>
             </div>
             <el-icon class="kpi-icon"><Loading /></el-icon>
           </div>
@@ -46,7 +46,7 @@
           <div class="kpi-inner">
             <div class="kpi-info">
               <span class="kpi-label">紧急级别</span>
-              <span class="kpi-value">{{ stats.urgent }}</span>
+              <span class="kpi-value">{{ stats?.urgent ?? 0 }}</span>
             </div>
             <el-icon class="kpi-icon"><WarningFilled /></el-icon>
           </div>
@@ -57,7 +57,7 @@
           <div class="kpi-inner">
             <div class="kpi-info">
               <span class="kpi-label">已关闭</span>
-              <span class="kpi-value">{{ stats.closed }}</span>
+              <span class="kpi-value">{{ stats?.closed ?? 0 }}</span>
             </div>
             <el-icon class="kpi-icon"><CircleCheck /></el-icon>
           </div>
@@ -140,7 +140,7 @@
         :page-sizes="[10, 20, 50]"
         :total="total"
         layout="total, sizes, prev, pager, next, jumper"
-        style="margin-top: 16px; justify-content: flex-end;"
+        class="pagination-mt"
         @size-change="handleSearch"
         @current-change="handleSearch" />
     </el-card>
@@ -214,7 +214,7 @@
     </el-dialog>
 
     <!-- 完成/关闭原因 -->
-    <el-dialog v-model="reasonDialog.visible" :title="reasonDialog.title" width="480px" :close-on-click-modal="false">
+    <el-dialog v-model="reasonDialog.visible" :title="reasonDialog.title" width="480px" :close-on-click-modal="false" @keyup.enter="confirmReason">
       <el-form label-width="80px">
         <el-form-item label="处理结果" required>
           <el-input v-model="reasonDialog.resultNote" type="textarea" :rows="4"

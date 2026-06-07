@@ -57,6 +57,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '生产报工', titleEn: 'Production Reports', icon: 'Edit', perm: 'report' }
       },
       {
+        path: 'material-consumption',
+        name: 'MaterialConsumption',
+        component: () => import('@/views/material/MaterialConsumptionList.vue'),
+        meta: { title: '物料消耗', titleEn: 'Material Consumption', icon: 'Box', perm: 'report' }
+      },
+      {
         path: 'quality',
         name: 'QualityDefects',
         component: () => import('@/views/quality/DefectList.vue'),
@@ -79,6 +85,24 @@ const routes: RouteRecordRaw[] = [
         name: 'Traceability',
         component: () => import('@/views/dashboard/Traceability.vue'),
         meta: { title: '追溯查询', titleEn: 'Traceability', icon: 'Search', perm: 'trace' }
+      },
+      {
+        path: 'equipment-oee',
+        name: 'EquipmentOEE',
+        component: () => import('@/views/dashboard/EquipmentOEE.vue'),
+        meta: { title: '设备 OEE 深钻', titleEn: 'Equipment OEE Drilldown', icon: 'DataAnalysis', perm: 'equipment' }
+      },
+      {
+        path: 'serials',
+        name: 'SerialNumberList',
+        component: () => import('@/views/serial/SerialNumberList.vue'),
+        meta: { title: '序列号管理', titleEn: 'Serial Numbers', icon: 'Postcard', perm: 'serial' }
+      },
+      {
+        path: 'maintenance-plans',
+        name: 'MaintenancePlan',
+        component: () => import('@/views/equipment/MaintenancePlan.vue'),
+        meta: { title: '设备维护计划', titleEn: 'Maintenance Plans', icon: 'Tools', perm: 'equipment' }
       },
       {
         path: 'trace/:workOrderNo',
@@ -117,7 +141,12 @@ const routes: RouteRecordRaw[] = [
 
 const router = createRouter({
   history: createWebHistory(),
-  routes
+  routes,
+  scrollBehavior(to, _from, savedPosition) {
+    if (savedPosition) return savedPosition
+    if (to.hash) return { el: to.hash, behavior: 'smooth' }
+    return { top: 0 }
+  }
 })
 
 router.beforeEach((to, from, next) => {

@@ -3,47 +3,17 @@
     <div class="login-card">
       <div class="login-header">
         <div class="login-logo">
-          <svg class="logo-svg" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <defs>
-              <linearGradient id="loginBg" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0" stop-color="#1e3a8a"/>
-                <stop offset="1" stop-color="#0f172a"/>
-              </linearGradient>
-              <linearGradient id="loginSteel" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stop-color="#60a5fa"/>
-                <stop offset="1" stop-color="#2563eb"/>
-              </linearGradient>
-              <linearGradient id="loginAmber" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0" stop-color="#fbbf24"/>
-                <stop offset="1" stop-color="#f59e0b"/>
-              </linearGradient>
-            </defs>
-            <path d="M32 3 L57 17 L57 47 L32 61 L7 47 L7 17 Z" fill="url(#loginBg)" stroke="url(#loginSteel)" stroke-width="2"/>
-            <g transform="translate(32 32)">
-              <g fill="url(#loginSteel)">
-                <rect x="-2" y="-15" width="4" height="5" rx="0.6"/>
-                <rect x="-2" y="10" width="4" height="5" rx="0.6"/>
-                <rect x="-15" y="-2" width="5" height="4" rx="0.6"/>
-                <rect x="10" y="-2" width="5" height="4" rx="0.6"/>
-                <rect transform="rotate(45)" x="-2" y="-15" width="4" height="5" rx="0.6"/>
-                <rect transform="rotate(45)" x="-2" y="10" width="4" height="5" rx="0.6"/>
-                <rect transform="rotate(45)" x="-15" y="-2" width="5" height="4" rx="0.6"/>
-                <rect transform="rotate(45)" x="10" y="-2" width="5" height="4" rx="0.6"/>
-              </g>
-              <circle r="10" fill="#0f172a" stroke="url(#loginAmber)" stroke-width="1.6"/>
-              <path d="M-6 4 V-4 L-3 1 L0 -4 V4" stroke="url(#loginAmber)" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-            </g>
-          </svg>
+          <MesLogo prefix="login" bg-start="#1e3a8a" bg-end="#0f172a" steel-start="#60a5fa" steel-end="#2563eb" circle-fill="#0f172a" />
         </div>
         <h2 class="login-title">MES 智造平台</h2>
         <p class="login-subtitle">Manufacturing Execution System · 离散制造执行系统</p>
       </div>
-      <el-form ref="formRef" :model="form" :rules="rules" size="large" @keyup.enter="handleLogin">
+      <el-form ref="formRef" :model="form" :rules="rules" size="large" autocomplete="on" @keyup.enter="handleLogin">
         <el-form-item prop="username">
-          <el-input v-model="form.username" placeholder="用户名" prefix-icon="User" />
+          <el-input v-model="form.username" placeholder="用户名" prefix-icon="User" autocomplete="username" />
         </el-form-item>
         <el-form-item prop="password">
-          <el-input v-model="form.password" type="password" placeholder="密码" prefix-icon="Lock" show-password />
+          <el-input v-model="form.password" type="password" placeholder="密码" prefix-icon="Lock" show-password autocomplete="current-password" />
         </el-form-item>
         <el-form-item>
           <el-button type="primary" :loading="loading" class="login-btn" @click="handleLogin">
@@ -55,8 +25,7 @@
         <p>测试账号: admin / admin123</p>
       </div>
       <div class="login-footer">
-        <p>© 2026 liyijia · MES 智造平台 v1.0</p>
-        <p class="en-line">© 2026 liyijia · Manufacturing Execution System</p>
+        <p>© 2026 liyijia · MES 智造平台</p>
       </div>
     </div>
   </div>
@@ -68,12 +37,13 @@ import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import { userStore } from '@/store/user'
+import MesLogo from '@/components/common/MesLogo.vue'
 
 const router = useRouter()
 const route = useRoute()
 const formRef = ref<FormInstance>()
 const loading = ref(false)
-const form = reactive({ username: 'admin', password: 'admin123' })
+const form = reactive({ username: '', password: '' })
 const rules: FormRules = {
   username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
   password: [{ required: true, message: '请输入密码', trigger: 'blur' }]

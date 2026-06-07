@@ -7,6 +7,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.mes.common.exception.BizException;
 import com.mes.common.exception.ErrorCode;
 import com.mes.common.response.PageResult;
+import com.mes.common.security.CurrentUser;
 import com.mes.common.security.DataScopeHelper;
 import com.mes.common.util.RedisSequenceGenerator;
 import com.mes.quality.domain.QualityDefectCreateDTO;
@@ -103,7 +104,7 @@ public class QualityDefectService {
         entity.setReworkResult(dto.getReworkResult());
         entity.setAutoFromReport(dto.getAutoFromReport() != null && dto.getAutoFromReport());
         entity.setTenantId("default");
-        entity.setCreatedBy(1L);
+        entity.setCreatedBy(CurrentUser.id());
         entity.setCreatedTime(LocalDateTime.now());
         defectMapper.insert(entity);
         log.info("Defect recorded: no={}, woId={}, codeId={}, qty={}",
@@ -195,7 +196,7 @@ public class QualityDefectService {
         Long totalCount = defectMapper.selectCount(qw);
         // totalDefectQty：不良总件数（不分组求和）
         QueryWrapper<QualityDefectEntity> sumQw = qw.clone();
-        sumQw.select("IFNULL(SUM(defect_qty), 0) AS totalDefectQty");
+        sumQw.select("COALESCE(SUM(defect_qty), 0) AS totalDefectQty");
         java.util.List<Map<String, Object>> sumRows = defectMapper.selectMaps(sumQw);
         java.math.BigDecimal totalDefectQty = java.math.BigDecimal.ZERO;
         if (!sumRows.isEmpty() && sumRows.get(0) != null) {

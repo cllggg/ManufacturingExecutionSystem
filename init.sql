@@ -301,7 +301,7 @@ CREATE TABLE IF NOT EXISTS work_order (
     CONSTRAINT fk_wo_product FOREIGN KEY (product_id) REFERENCES product(id),
     CONSTRAINT fk_wo_line FOREIGN KEY (line_id) REFERENCES production_line(id),
     CONSTRAINT ck_wo_qty CHECK (plan_qty > 0 AND reported_qty >= 0 AND good_qty >= 0 AND defect_qty >= 0),
-    CONSTRAINT ck_wo_status CHECK (status IN ('draft','released','in_process','paused','completed','closed','cancelled')),
+    CONSTRAINT ck_wo_status CHECK (status IN ('draft','released','first_piece_pending','in_process','paused','completed','closed','cancelled')),
     CONSTRAINT ck_wo_priority CHECK (priority IN ('urgent','high','normal','low'))
 );
 
@@ -400,34 +400,63 @@ CREATE TABLE IF NOT EXISTS exception_record (
 );
 
 -- ============================================================
+-- 6.5 物料消耗记录模块（V4.0）
+-- ============================================================
+CREATE TABLE IF NOT EXISTS material_consumption (
+    id                  BIGSERIAL       PRIMARY KEY,
+    report_id           BIGINT          NOT NULL,
+    work_order_id       BIGINT          NOT NULL,
+    operation_id        BIGINT,
+    material_code       VARCHAR(100)    NOT NULL,
+    material_name       VARCHAR(200)    NOT NULL,
+    material_lot_no     VARCHAR(100),
+    consumption_qty     NUMERIC(12,4)   NOT NULL,
+    unit                VARCHAR(20)     NOT NULL DEFAULT '个',
+    standard_qty        NUMERIC(12,4),
+    deviation_qty       NUMERIC(12,4),
+    remark              VARCHAR(500),
+    tenant_id           VARCHAR(50)     NOT NULL DEFAULT 'default',
+    created_by          BIGINT          NOT NULL,
+    created_time        TIMESTAMP       NOT NULL DEFAULT NOW(),
+    CONSTRAINT fk_mc_report FOREIGN KEY (report_id) REFERENCES production_report(id),
+    CONSTRAINT fk_mc_wo FOREIGN KEY (work_order_id) REFERENCES work_order(id),
+    CONSTRAINT ck_mc_qty CHECK (consumption_qty > 0)
+);
+
+-- ============================================================
 -- Indexes for performance
 -- ============================================================
 
 -- Work order indexes
-CREATE INDEX idx_wo_tenant_status ON work_order(tenant_id, status);
-CREATE INDEX idx_wo_tenant_line ON work_order(tenant_id, line_id);
-CREATE INDEX idx_wo_tenant_created ON work_order(tenant_id, created_time);
-CREATE INDEX idx_wo_status ON work_order(status);
+CREATE INDEX IF NOT EXISTS idx_wo_tenant_status ON work_order(tenant_id, status);
+CREATE INDEX IF NOT EXISTS idx_wo_tenant_line ON work_order(tenant_id, line_id);
+CREATE INDEX IF NOT EXISTS idx_wo_tenant_created ON work_order(tenant_id, created_time);
+CREATE INDEX IF NOT EXISTS idx_wo_status ON work_order(status);
+CREATE INDEX IF NOT EXISTS idx_wo_team ON work_order(team_id);
 
 -- Report indexes
-CREATE INDEX idx_report_wo ON production_report(work_order_id);
-CREATE INDEX idx_report_tenant_time ON production_report(tenant_id, report_time);
-CREATE INDEX idx_report_employee ON production_report(employee_id);
+CREATE INDEX IF NOT EXISTS idx_report_wo ON production_report(work_order_id);
+CREATE INDEX IF NOT EXISTS idx_report_tenant_time ON production_report(tenant_id, report_time);
+CREATE INDEX IF NOT EXISTS idx_report_employee ON production_report(employee_id);
+CREATE INDEX IF NOT EXISTS idx_report_line ON production_report(line_id);
 
 -- Defect indexes
-CREATE INDEX idx_defect_wo ON quality_defect(work_order_id);
-CREATE INDEX idx_defect_code ON quality_defect(defect_code_id);
-CREATE INDEX idx_defect_tenant_time ON quality_defect(tenant_id, created_time);
+CREATE INDEX IF NOT EXISTS idx_defect_wo ON quality_defect(work_order_id);
+CREATE INDEX IF NOT EXISTS idx_defect_code ON quality_defect(defect_code_id);
+CREATE INDEX IF NOT EXISTS idx_defect_tenant_time ON quality_defect(tenant_id, created_time);
+CREATE INDEX IF NOT EXISTS idx_defect_lot ON quality_defect(lot_no);
+CREATE INDEX IF NOT EXISTS idx_defect_line ON quality_defect(line_id);
 
 -- Exception indexes
-CREATE INDEX idx_exp_tenant_status ON exception_record(tenant_id, status);
-CREATE INDEX idx_exp_wo ON exception_record(work_order_id);
-CREATE INDEX idx_exp_timeout ON exception_record(status, timeout_at)
+CREATE INDEX IF NOT EXISTS idx_exp_tenant_status ON exception_record(tenant_id, status);
+CREATE INDEX IF NOT EXISTS idx_exp_wo ON exception_record(work_order_id);
+CREATE INDEX IF NOT EXISTS idx_exp_line ON exception_record(line_id);
+CREATE INDEX IF NOT EXISTS idx_exp_timeout ON exception_record(status, timeout_at)
     WHERE status IN ('pending', 'accepted') AND timeout_at IS NOT NULL;
 
 -- Audit log indexes
-CREATE INDEX idx_audit_tenant_time ON audit_log(tenant_id, created_time);
-CREATE INDEX idx_audit_business ON audit_log(business_no);
+CREATE INDEX IF NOT EXISTS idx_audit_tenant_time ON audit_log(tenant_id, created_time);
+CREATE INDEX IF NOT EXISTS idx_audit_business ON audit_log(business_no);
 
 -- ============================================================
 -- Seed Data - Default Roles and Admin User
@@ -445,6 +474,8 @@ ON CONFLICT (username) DO NOTHING;
 
 -- Default defect codes
 INSERT INTO defect_code (code, name, category, description, tenant_id) VALUES
+    -- V3.11 报工自动建不良的占位代码(由 ProductionReportService 反查 code='AUTO_PENDING')
+    ('AUTO_PENDING', '报工自动占位', '系统', '由报工自动生成的待补充不良记录的占位代码,需后续在不良登记中补充真实不良信息', 'default'),
     ('SIZE_OVER', '尺寸超差', '尺寸', '产品尺寸超出公差范围', 'default'),
     ('SURFACE_SCRATCH', '表面划伤', '外观', '产品表面存在划痕', 'default'),
     ('SURFACE_RUST', '表面生锈', '外观', '产品表面出现锈迹', 'default'),
@@ -470,4 +501,164 @@ ON CONFLICT (tenant_id, code) DO NOTHING;
 COMMENT ON TABLE work_order IS '工单表 - 生产执行的核心实体';
 COMMENT ON TABLE production_report IS '报工记录表 - 每次报工的明细数据';
 COMMENT ON TABLE quality_defect IS '不良记录表 - 记录每笔不良的明细信息';
+
+-- ========== V3.11 序列号主数据表 ==========
+-- 取代 V3.x 通过 attachmentUrl 模糊匹配 SN 的方案,提供独立、按工单/报工精确反查
+CREATE TABLE IF NOT EXISTS serial_number (
+    id              BIGSERIAL       PRIMARY KEY,
+    serial_no       VARCHAR(100)    NOT NULL,
+    product_id      BIGINT          NOT NULL,
+    work_order_id   BIGINT,
+    report_id       BIGINT,
+    lot_no          VARCHAR(100),
+    line_id         BIGINT,
+    status          VARCHAR(30)     NOT NULL DEFAULT 'produced',  -- produced/inspected/shipped/recalled/scrapped
+    quality_status  VARCHAR(20)     NOT NULL DEFAULT 'unknown',  -- good/defect/rework/pending
+    produced_time   TIMESTAMP,
+    inspected_time  TIMESTAMP,
+    shipped_time    TIMESTAMP,
+    customer        VARCHAR(200),
+    remark          VARCHAR(500),
+    tenant_id       VARCHAR(50)     NOT NULL DEFAULT 'default',
+    created_time    TIMESTAMP       NOT NULL DEFAULT NOW(),
+    UNIQUE (tenant_id, serial_no)
+);
+CREATE INDEX IF NOT EXISTS idx_serial_wo    ON serial_number(work_order_id);
+CREATE INDEX IF NOT EXISTS idx_serial_lot   ON serial_number(lot_no);
+CREATE INDEX IF NOT EXISTS idx_serial_prod  ON serial_number(product_id);
+COMMENT ON TABLE serial_number IS '序列号主数据表 - 每件产品的唯一身份,支持精准追溯与召回';
 COMMENT ON TABLE exception_record IS '异常记录表 - 生产异常的全生命周期记录';
+
+-- ========== V3.11 设备维护计划表 ==========
+CREATE TABLE IF NOT EXISTS equipment_maintenance_plan (
+    id                  BIGSERIAL       PRIMARY KEY,
+    equipment_id        BIGINT          NOT NULL,
+    plan_type           VARCHAR(30)     NOT NULL,         -- daily/weekly/monthly/quarterly/condition
+    plan_name           VARCHAR(200)    NOT NULL,
+    description         VARCHAR(500),
+    cycle_days          INTEGER,                          -- 间隔天数;null 表示按条件触发
+    next_due_time       TIMESTAMP,                        -- 下次执行时间
+    last_done_time      TIMESTAMP,                        -- 上次执行时间
+    status              VARCHAR(20)     NOT NULL DEFAULT 'active',
+    notify_before_min   INTEGER         NOT NULL DEFAULT 60,
+    created_by          BIGINT,
+    created_time        TIMESTAMP       NOT NULL DEFAULT NOW(),
+    updated_by          BIGINT,
+    updated_time        TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_eqm_eq    ON equipment_maintenance_plan(equipment_id);
+CREATE INDEX IF NOT EXISTS idx_eqm_due   ON equipment_maintenance_plan(next_due_time);
+COMMENT ON TABLE equipment_maintenance_plan IS '设备维护计划 - V3.11 设备健康度预警基础数据';
+
+-- ========== V3.11 设备预警事件表 ==========
+CREATE TABLE IF NOT EXISTS equipment_alert_event (
+    id              BIGSERIAL       PRIMARY KEY,
+    equipment_id    BIGINT          NOT NULL,
+    alert_type      VARCHAR(50)     NOT NULL,             -- maintenance_due/oee_decline/exception_burst
+    severity        VARCHAR(20)     NOT NULL DEFAULT 'warn', -- info/warn/error
+    title           VARCHAR(200)    NOT NULL,
+    content         VARCHAR(2000),
+    status          VARCHAR(20)     NOT NULL DEFAULT 'open', -- open/acknowledged/resolved
+    triggered_at    TIMESTAMP       NOT NULL DEFAULT NOW(),
+    resolved_at     TIMESTAMP,
+    resolved_by     BIGINT,
+    tenant_id       VARCHAR(50)     NOT NULL DEFAULT 'default'
+);
+CREATE INDEX IF NOT EXISTS idx_eqa_eq    ON equipment_alert_event(equipment_id);
+CREATE INDEX IF NOT EXISTS idx_eqa_st    ON equipment_alert_event(status);
+COMMENT ON TABLE equipment_alert_event IS '设备预警事件表 - 记录维护到期/OEE下滑/异常爆发等预警';
+
+-- ============================================================
+-- 表结构进化：ALTER TABLE 补列（V3.13 字段对齐）
+-- 确保 MyBatis-Plus 实体映射与数据库列一致
+-- ============================================================
+
+-- work_order: V3.3 批次号
+ALTER TABLE work_order ADD COLUMN IF NOT EXISTS lot_no VARCHAR(100);
+ALTER TABLE work_order ADD COLUMN IF NOT EXISTS pause_type VARCHAR(30);
+-- V4.1 暂停前状态，用于恢复时精确还原
+ALTER TABLE work_order ADD COLUMN IF NOT EXISTS pre_pause_status VARCHAR(30);
+CREATE INDEX IF NOT EXISTS idx_wo_lot ON work_order(lot_no);
+
+-- production_report: V3.3 幂等键 + 批次号
+ALTER TABLE production_report ADD COLUMN IF NOT EXISTS lot_no VARCHAR(100);
+ALTER TABLE production_report ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(100);
+CREATE INDEX IF NOT EXISTS idx_report_lot ON production_report(lot_no);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_report_idempotency ON production_report(idempotency_key) WHERE idempotency_key IS NOT NULL;
+
+-- quality_defect: V3.3 返工 + 严重度 + 批次号 + 自动标记
+ALTER TABLE quality_defect ADD COLUMN IF NOT EXISTS severity VARCHAR(20) NOT NULL DEFAULT 'minor';
+ALTER TABLE quality_defect ADD COLUMN IF NOT EXISTS rework_status VARCHAR(20) NOT NULL DEFAULT 'none';
+ALTER TABLE quality_defect ADD COLUMN IF NOT EXISTS rework_by BIGINT;
+ALTER TABLE quality_defect ADD COLUMN IF NOT EXISTS rework_time TIMESTAMP;
+ALTER TABLE quality_defect ADD COLUMN IF NOT EXISTS rework_result VARCHAR(1000);
+ALTER TABLE quality_defect ADD COLUMN IF NOT EXISTS lot_no VARCHAR(100);
+ALTER TABLE quality_defect ADD COLUMN IF NOT EXISTS auto_from_report BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- exception_record: V3.3 升级链 + 根因 + 影响评估
+ALTER TABLE exception_record ADD COLUMN IF NOT EXISTS current_level VARCHAR(10) NOT NULL DEFAULT 'L1';
+ALTER TABLE exception_record ADD COLUMN IF NOT EXISTS escalate_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE exception_record ADD COLUMN IF NOT EXISTS last_escalate_time TIMESTAMP;
+ALTER TABLE exception_record ADD COLUMN IF NOT EXISTS root_cause VARCHAR(50);
+ALTER TABLE exception_record ADD COLUMN IF NOT EXISTS impact_downtime_minutes INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE exception_record ADD COLUMN IF NOT EXISTS impact_qty NUMERIC(12,2) NOT NULL DEFAULT 0;
+
+-- ============================================================
+-- V3.4 召回模块（批次追溯与召回）
+-- ============================================================
+CREATE TABLE IF NOT EXISTS recall_record (
+    id                  BIGSERIAL       PRIMARY KEY,
+    recall_no           VARCHAR(40)     NOT NULL,
+    lot_no              VARCHAR(50)     NOT NULL,
+    status              VARCHAR(20)     NOT NULL DEFAULT 'draft',
+    level               VARCHAR(20)     NOT NULL DEFAULT 'normal',
+    reason              TEXT            NOT NULL,
+    reason_type         VARCHAR(30),
+    initiator_id        BIGINT          NOT NULL,
+    initiator_name      VARCHAR(100),
+    owner_id            BIGINT,
+    owner_name          VARCHAR(100),
+    notify_scope        VARCHAR(500),
+    total_work_orders   INTEGER         NOT NULL DEFAULT 0,
+    total_reports       INTEGER         NOT NULL DEFAULT 0,
+    total_defects       INTEGER         NOT NULL DEFAULT 0,
+    total_exceptions    INTEGER         NOT NULL DEFAULT 0,
+    total_impact_qty    NUMERIC(12,2)   NOT NULL DEFAULT 0,
+    plan_complete_time  TIMESTAMP,
+    actual_complete_time TIMESTAMP,
+    result_note         TEXT,
+    tenant_id           VARCHAR(50)     NOT NULL DEFAULT 'default',
+    created_by          BIGINT          NOT NULL,
+    created_time        TIMESTAMP       NOT NULL DEFAULT NOW(),
+    updated_by          BIGINT,
+    updated_time        TIMESTAMP,
+    CONSTRAINT uk_recall_no UNIQUE (tenant_id, recall_no),
+    CONSTRAINT ck_recall_status CHECK (status IN ('draft','in_progress','completed','closed','cancelled')),
+    CONSTRAINT ck_recall_level CHECK (level IN ('urgent','high','normal'))
+);
+CREATE INDEX IF NOT EXISTS idx_recall_lot ON recall_record(lot_no);
+CREATE INDEX IF NOT EXISTS idx_recall_status ON recall_record(tenant_id, status);
+
+CREATE TABLE IF NOT EXISTS recall_item (
+    id                  BIGSERIAL       PRIMARY KEY,
+    recall_id           BIGINT          NOT NULL,
+    item_type           VARCHAR(20)     NOT NULL,
+    item_id             BIGINT          NOT NULL,
+    ref_no              VARCHAR(100),
+    lot_no              VARCHAR(50),
+    snapshot_qty        NUMERIC(12,2),
+    snapshot_status     VARCHAR(30),
+    snapshot_meta       TEXT,
+    included            INTEGER         NOT NULL DEFAULT 1,
+    handle_status       VARCHAR(20)     NOT NULL DEFAULT 'pending',
+    handle_note         TEXT,
+    handle_time         TIMESTAMP,
+    handled_by          BIGINT,
+    tenant_id           VARCHAR(50)     NOT NULL DEFAULT 'default',
+    created_time        TIMESTAMP       NOT NULL DEFAULT NOW(),
+    updated_time        TIMESTAMP,
+    CONSTRAINT fk_recall_item_recall FOREIGN KEY (recall_id) REFERENCES recall_record(id) ON DELETE CASCADE,
+    CONSTRAINT ck_recall_item_type CHECK (item_type IN ('work_order','report','defect','exception')),
+    CONSTRAINT ck_recall_handle_status CHECK (handle_status IN ('pending','in_progress','handled','skipped'))
+);
+CREATE INDEX IF NOT EXISTS idx_recall_item_recall ON recall_item(recall_id);

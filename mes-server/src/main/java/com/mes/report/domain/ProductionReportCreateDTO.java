@@ -1,11 +1,13 @@
 package com.mes.report.domain;
 
+import com.mes.material.domain.MaterialInputDTO;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import lombok.Data;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Data
 public class ProductionReportCreateDTO {
@@ -40,4 +42,6 @@ public class ProductionReportCreateDTO {
     private String idempotencyKey;
     /** V3.3 批次号：可与工单 lotNo 不同,允许多次报工带不同批次细分 */
     private String lotNo;
+    /** V4.0 物料投料明细（报工时的物料消耗记录） */
+    private List<MaterialInputDTO> materials;
 }

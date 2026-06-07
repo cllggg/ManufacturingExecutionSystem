@@ -2,7 +2,7 @@ package com.mes.system.api;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.mes.common.aspect.AuditLogEntity;
+import com.mes.system.domain.entity.AuditLogEntity;
 import com.mes.common.aspect.AuditLogMapper;
 import com.mes.common.exception.BizException;
 import com.mes.common.exception.ErrorCode;

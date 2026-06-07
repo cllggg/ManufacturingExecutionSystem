@@ -154,7 +154,7 @@ html, body, #app {
   font-size: 13px;
 }
 
-/* Stats row */
+/* Stats row（4列KPI卡片栅格容器，仅用于直接子节点是 .stat-card 的场景） */
 .stats-row {
   margin-bottom: 16px;
 }
@@ -184,6 +184,12 @@ html, body, #app {
   font-size: 28px;
   font-weight: 700;
   line-height: 1.2;
+}
+.stat-sub {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin: 4px 0 0;
+  line-height: 1.4;
 }
 .stat-icon {
   font-size: 36px;
@@ -259,6 +265,12 @@ html, body, #app {
   display: flex;
   justify-content: flex-end;
   padding: 16px 0 4px;
+}
+
+/* 分页组件统一间距（替代内联 style="margin-top: 16px; justify-content: flex-end;"） */
+.el-pagination.pagination-mt {
+  margin-top: 16px;
+  justify-content: flex-end;
 }
 
 /* Empty state */
@@ -705,4 +717,21 @@ html.theme-dark .el-table__body tr.el-table__row:hover > td.el-table__cell {
   border-radius: 3px;
   background: var(--bg-tag-light);
   color: var(--color-primary);
+}
+
+/* ========== 页面级容器统一 ========== */
+
+/* 图表行间距（替代内联 style="margin-top: 16px"） */
+.charts-row + .charts-row {
+  margin-top: 16px;
+}
+
+/* 卡片之间的间距（替代内联 style="margin-top: 16px"） */
+.stat-card + .stat-card {
+  margin-top: 16px;
+}
+
+/* 弹窗内表单区块间距 */
+.mt-16 {
+  margin-top: 16px;
 }

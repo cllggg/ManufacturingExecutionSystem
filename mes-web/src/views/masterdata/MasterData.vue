@@ -196,10 +196,112 @@
           </el-table-column>
         </el-table>
       </el-tab-pane>
+
+      <!-- V3.10 班组 -->
+      <el-tab-pane :label="`班组 (${teamList.length})`" name="team">
+        <div class="tab-toolbar">
+          <el-button type="primary" icon="Plus" @click="openTeamDialog()">新增班组</el-button>
+        </div>
+        <el-table :data="teamList" v-loading="loading" stripe empty-text="暂无班组数据">
+          <el-table-column prop="code" label="编码" width="150" />
+          <el-table-column prop="name" label="名称" min-width="160" />
+          <el-table-column label="所属产线" width="160">
+            <template #default="{ row }">
+              {{ lineNameMap[row.lineId] || (row.lineId ? 'ID:' + row.lineId : '—') }}
+            </template>
+          </el-table-column>
+          <el-table-column prop="status" label="状态" width="80" align="center">
+            <template #default="{ row }">
+              <el-tag :type="row.status === 'active' ? 'success' : 'danger'" size="small" effect="light">
+                {{ row.status === 'active' ? '启用' : '停用' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="160" fixed="right">
+            <template #default="{ row }">
+              <el-button text type="primary" @click="openTeamDialog(row)">编辑</el-button>
+              <el-button text type="danger" @click="handleDeleteTeam(row)">删除</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </el-tab-pane>
+
+      <!-- V3.10 异常类型 -->
+      <el-tab-pane :label="`异常类型 (${exceptionTypeList.length})`" name="exceptionType">
+        <el-alert
+          title="异常类型用于在「异常管理」中分类上报,等级 L1(提示) / L2(一般) / L3(严重) / L4(紧急),可配置超时自动升级时长。"
+          type="info" show-icon :closable="false" class="guide-banner" />
+        <div class="tab-toolbar">
+          <el-button type="primary" icon="Plus" @click="openExceptionTypeDialog()">新增异常类型</el-button>
+        </div>
+        <el-table :data="exceptionTypeList" v-loading="loading" stripe empty-text="暂无异常类型">
+          <el-table-column prop="code" label="编码" width="150" />
+          <el-table-column prop="name" label="名称" min-width="160" />
+          <el-table-column label="等级" width="100" align="center">
+            <template #default="{ row }">
+              <el-tag v-if="row.level" :type="exceptionLevelTag(row.level)" size="small" effect="light">
+                {{ row.level }}
+              </el-tag>
+              <span v-else>—</span>
+            </template>
+          </el-table-column>
+          <el-table-column prop="timeoutMinutes" label="超时(分)" width="110" align="right" />
+          <el-table-column prop="description" label="说明" min-width="200" show-overflow-tooltip />
+          <el-table-column prop="status" label="状态" width="80" align="center">
+            <template #default="{ row }">
+              <el-tag :type="row.status === 'active' ? 'success' : 'danger'" size="small" effect="light">
+                {{ row.status === 'active' ? '启用' : '停用' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="160" fixed="right">
+            <template #default="{ row }">
+              <el-button text type="primary" @click="openExceptionTypeDialog(row)">编辑</el-button>
+              <el-button text type="danger" @click="handleDeleteExceptionType(row)">删除</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </el-tab-pane>
+
+      <!-- 工艺路线 (V3.5) -->
+      <el-tab-pane :label="`工艺路线 (${routings.length})`" name="routing">
+        <el-alert
+          title="工艺路线定义产品的工序流转顺序,创建工单时可自动带入。每个产品推荐维护一条主线。"
+          type="info" show-icon :closable="false" class="guide-banner" />
+        <div class="tab-toolbar">
+          <el-input v-model="routingKeyword" placeholder="搜索路线编码/名称" style="width: 240px;" clearable
+            @input="filterRoutings" />
+          <el-button type="primary" icon="Plus" @click="openRoutingDialog()">新增工艺路线</el-button>
+        </div>
+        <el-table :data="filteredRoutings" v-loading="loading" stripe empty-text="暂无工艺路线"
+          @row-click="(row: any) => openRoutingDialog(row)">
+          <el-table-column prop="code" label="路线编码" width="160" />
+          <el-table-column prop="name" label="路线名称" min-width="180" show-overflow-tooltip />
+          <el-table-column label="关联产品" min-width="180">
+            <template #default="{ row }">{{ productName(row.productId) }}</template>
+          </el-table-column>
+          <el-table-column prop="status" label="状态" width="80" align="center">
+            <template #default="{ row }">
+              <el-tag :type="row.status === 'active' ? 'success' : 'danger'" size="small" effect="light">
+                {{ row.status === 'active' ? '启用' : '停用' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="description" label="说明" min-width="200" show-overflow-tooltip />
+          <el-table-column prop="createdTime" label="创建时间" width="170" />
+          <el-table-column label="操作" width="160" fixed="right">
+            <template #default="{ row }">
+              <el-button text type="primary" @click.stop="openRoutingDialog(row)">编辑</el-button>
+              <el-button text type="danger" @click.stop="handleDeleteRouting(row)">删除</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+        <el-empty v-if="!loading && filteredRoutings.length === 0" description="暂无工艺路线数据" />
+      </el-tab-pane>
     </el-tabs>
 
     <!-- 编辑对话框 -->
-    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="520px" :close-on-click-modal="false" destroy-on-close>
+    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="520px" :close-on-click-modal="false" destroy-on-close @keyup.enter="handleSave">
       <el-form ref="formRef" :model="form" :rules="formRules" label-width="110px">
         <el-form-item label="编码" prop="code">
           <el-input v-model="form.code" placeholder="请输入编码" />
@@ -281,6 +383,152 @@
         <el-button type="primary" :loading="saving" @click="handleSave">保存</el-button>
       </template>
     </el-dialog>
+
+    <!-- 工艺路线编辑对话框 (V3.5) -->
+    <el-dialog v-model="routingDialogVisible" :title="routingDialogTitle" width="880px" :close-on-click-modal="false" destroy-on-close>
+      <el-form :model="routingForm" :rules="routingFormRules" ref="routingFormRef" label-width="110px">
+        <el-row :gutter="16">
+          <el-col :span="12">
+            <el-form-item label="路线编码" prop="code">
+              <el-input v-model="routingForm.code" placeholder="如：RT-A001" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="路线名称" prop="name">
+              <el-input v-model="routingForm.name" placeholder="如：变速箱壳体标准工艺" />
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <el-row :gutter="16">
+          <el-col :span="12">
+            <el-form-item label="关联产品" prop="productId">
+              <el-select v-model="routingForm.productId" placeholder="选择产品" style="width: 100%" filterable>
+                <el-option v-for="p in activeProducts" :key="p.id" :label="`${p.code} - ${p.name}`" :value="p.id" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="状态">
+              <el-radio-group v-model="routingForm.status">
+                <el-radio-button value="active">启用</el-radio-button>
+                <el-radio-button value="inactive">停用</el-radio-button>
+              </el-radio-group>
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <el-form-item label="说明">
+          <el-input v-model="routingForm.description" type="textarea" :rows="2" />
+        </el-form-item>
+
+        <el-divider content-position="left">
+          <span style="font-weight: 600;">工序明细</span>
+          <el-button text type="primary" size="small" icon="Plus" @click="addRoutingItem" style="margin-left: 12px;">添加工序</el-button>
+        </el-divider>
+
+        <el-table :data="routingForm.items" border size="small" empty-text="请添加工序">
+          <el-table-column label="序号" width="80" align="center">
+            <template #default="{ $index }">{{ $index + 1 }}</template>
+          </el-table-column>
+          <el-table-column label="工序" min-width="200">
+            <template #default="{ row }">
+              <el-select v-model="row.operationId" placeholder="选择工序" style="width: 100%" filterable>
+                <el-option v-for="op in activeOperations" :key="op.id" :label="`${op.code} - ${op.name}`" :value="op.id" />
+              </el-select>
+            </template>
+          </el-table-column>
+          <el-table-column label="标准工时(分)" width="140">
+            <template #default="{ row }">
+              <el-input-number v-model="row.standardTime" :min="0" :precision="2" :step="1" style="width: 100%" />
+            </template>
+          </el-table-column>
+          <el-table-column label="说明" min-width="180">
+            <template #default="{ row }">
+              <el-input v-model="row.description" placeholder="工序说明(可选)" />
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="100" align="center" fixed="right">
+            <template #default="{ $index }">
+              <el-button text type="danger" @click="removeRoutingItem($index)">删除</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+
+        <div style="margin-top: 12px; color: #909399; font-size: 12px;">
+          <el-icon><InfoFilled /></el-icon>
+          共 {{ routingForm.items.length }} 道工序,
+          累计标准工时 {{ totalStandardTime }} 分钟
+          （约 {{ (totalStandardTime / 60).toFixed(2) }} 小时）
+        </div>
+      </el-form>
+      <template #footer>
+        <el-button @click="routingDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="routingSaving" @click="handleSaveRouting">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- V3.10 班组编辑对话框 -->
+    <el-dialog v-model="teamDialogVisible" :title="teamDialogTitle" width="520px" :close-on-click-modal="false" destroy-on-close>
+      <el-form ref="teamFormRef" :model="teamForm" :rules="teamFormRules" label-width="100px">
+        <el-form-item label="编码" prop="code">
+          <el-input v-model="teamForm.code" placeholder="如：TEAM-A" />
+        </el-form-item>
+        <el-form-item label="名称" prop="name">
+          <el-input v-model="teamForm.name" placeholder="如：A 班" />
+        </el-form-item>
+        <el-form-item label="所属产线">
+          <el-select v-model="teamForm.lineId" placeholder="(可选) 关联产线" style="width: 100%" clearable filterable>
+            <el-option v-for="l in lines" :key="l.id" :label="l.name" :value="l.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-select v-model="teamForm.status" style="width: 100%">
+            <el-option label="启用" value="active" />
+            <el-option label="停用" value="inactive" />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="teamDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="teamSaving" @click="handleSaveTeam">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- V3.10 异常类型编辑对话框 -->
+    <el-dialog v-model="exceptionTypeDialogVisible" :title="exceptionTypeDialogTitle" width="560px" :close-on-click-modal="false" destroy-on-close>
+      <el-form ref="exceptionTypeFormRef" :model="exceptionTypeForm" :rules="exceptionTypeFormRules" label-width="100px">
+        <el-form-item label="编码" prop="code">
+          <el-input v-model="exceptionTypeForm.code" placeholder="如：EQ-BREAKDOWN" />
+        </el-form-item>
+        <el-form-item label="名称" prop="name">
+          <el-input v-model="exceptionTypeForm.name" placeholder="如：设备故障" />
+        </el-form-item>
+        <el-form-item label="等级" prop="level">
+          <el-select v-model="exceptionTypeForm.level" style="width: 100%">
+            <el-option label="L1 提示" value="L1" />
+            <el-option label="L2 一般" value="L2" />
+            <el-option label="L3 严重" value="L3" />
+            <el-option label="L4 紧急" value="L4" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="超时(分钟)">
+          <el-input-number v-model="exceptionTypeForm.timeoutMinutes" :min="0" :step="10" style="width: 100%" />
+          <div style="font-size: 12px; color: #999; margin-top: 4px;">超过该时长未关闭将自动升级一级</div>
+        </el-form-item>
+        <el-form-item label="说明">
+          <el-input v-model="exceptionTypeForm.description" type="textarea" :rows="2" />
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-select v-model="exceptionTypeForm.status" style="width: 100%">
+            <el-option label="启用" value="active" />
+            <el-option label="停用" value="inactive" />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="exceptionTypeDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="exceptionTypeSaving" @click="handleSaveExceptionType">保存</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -290,6 +538,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import { masterDataApi } from '@/api'
 import { exportCsv, exportTemplate, importCsv, type CsvColumn } from '@/utils/csv'
+import { InfoFilled } from '@element-plus/icons-vue'
 
 const activeTab = ref('product')
 const loading = ref(false)
@@ -300,6 +549,94 @@ const teams = ref<any[]>([])
 const defectCodes = ref<any[]>([])
 const employees = ref<any[]>([])
 const equipmentList = ref<any[]>([])
+// V3.5 工艺路线
+const routings = ref<any[]>([])
+const routingKeyword = ref('')
+
+// V3.5 派生：仅启用的产品/工序（用于下拉）
+const activeProducts = computed(() => products.value.filter((p: any) => p.status === 'active'))
+const activeOperations = computed(() => operations.value.filter((o: any) => o.status === 'active'))
+
+const filteredRoutings = computed(() => {
+  if (!routingKeyword.value) return routings.value
+  const kw = routingKeyword.value.toLowerCase()
+  return routings.value.filter((r: any) => r.code?.toLowerCase().includes(kw) || r.name?.toLowerCase().includes(kw))
+})
+
+// V3.5 工艺路线 dialog state
+const routingDialogVisible = ref(false)
+const routingDialogTitle = ref('')
+const routingEditingId = ref<number | null>(null)
+const routingSaving = ref(false)
+const routingFormRef = ref<FormInstance>()
+const routingForm = reactive({
+  code: '',
+  name: '',
+  productId: null as number | null,
+  status: 'active',
+  description: '',
+  items: [] as any[]
+})
+const routingFormRules: FormRules = {
+  code: [{ required: true, message: '请输入路线编码', trigger: 'blur' }],
+  name: [{ required: true, message: '请输入路线名称', trigger: 'blur' }],
+  productId: [{ required: true, message: '请选择关联产品', trigger: 'change' }]
+}
+
+// ========== V3.10 班组 dialog state ==========
+const teamList = ref<any[]>([])
+const teamDialogVisible = ref(false)
+const teamDialogTitle = ref('')
+const teamEditingId = ref<number | null>(null)
+const teamSaving = ref(false)
+const teamFormRef = ref<FormInstance>()
+const teamForm = reactive({
+  code: '',
+  name: '',
+  lineId: null as number | null,
+  status: 'active'
+})
+const teamFormRules: FormRules = {
+  code: [{ required: true, message: '请输入班组编码', trigger: 'blur' }],
+  name: [{ required: true, message: '请输入班组名称', trigger: 'blur' }]
+}
+
+// ========== V3.10 异常类型 dialog state ==========
+const exceptionTypeList = ref<any[]>([])
+const exceptionTypeDialogVisible = ref(false)
+const exceptionTypeDialogTitle = ref('')
+const exceptionTypeEditingId = ref<number | null>(null)
+const exceptionTypeSaving = ref(false)
+const exceptionTypeFormRef = ref<FormInstance>()
+const exceptionTypeForm = reactive({
+  code: '',
+  name: '',
+  level: 'L2',
+  timeoutMinutes: 60,
+  description: '',
+  status: 'active'
+})
+const exceptionTypeFormRules: FormRules = {
+  code: [{ required: true, message: '请输入异常类型编码', trigger: 'blur' }],
+  name: [{ required: true, message: '请输入异常类型名称', trigger: 'blur' }],
+  level: [{ required: true, message: '请选择等级', trigger: 'change' }]
+}
+const exceptionLevelTag = (lv: string) => ({ L1: 'info', L2: '', L3: 'warning', L4: 'danger' } as any)[lv] || ''
+const totalStandardTime = computed(() =>
+  (routingForm.items || []).reduce((s: number, x: any) => s + (Number(x.standardTime) || 0), 0)
+)
+const productName = (id: number) => {
+  if (!id) return '-'
+  const p = products.value.find((x: any) => x.id === id)
+  return p ? `${p.code} - ${p.name}` : `ID:${id}`
+}
+
+const addRoutingItem = () => {
+  routingForm.items.push({ operationId: null, standardTime: 0, description: '' })
+}
+const removeRoutingItem = (i: number) => {
+  routingForm.items.splice(i, 1)
+}
 // V3.3 设备状态机展示
 const equipmentStatusLabel = (v: string) => ({
   idle: '空闲', running: '运行中', down: '故障', maintenance: '维修中'
@@ -358,22 +695,27 @@ const formRules: FormRules = {
 const loadData = async () => {
   loading.value = true
   try {
-    const [prodRes, opRes, lineRes, teamRes, defRes, empRes, eqpRes] = await Promise.allSettled([
+    const [prodRes, opRes, lineRes, teamRes, defRes, empRes, eqpRes, rtRes, exTypeRes] = await Promise.allSettled([
       masterDataApi.products({ pageSize: 200 }),
       masterDataApi.operations({ pageSize: 200 }),
       masterDataApi.lines(),
       masterDataApi.teams(),
       masterDataApi.defectCodes(),
       masterDataApi.employees(),
-      masterDataApi.equipment()
+      masterDataApi.equipment(),
+      masterDataApi.routings({ pageSize: 200 }),
+      masterDataApi.exceptionTypes()
     ])
     products.value = prodRes.status === 'fulfilled' ? (prodRes.value.data.data.records || []) : []
     operations.value = opRes.status === 'fulfilled' ? (opRes.value.data.data.records || []) : []
     lines.value = lineRes.status === 'fulfilled' ? (lineRes.value.data.data || []) : []
     teams.value = teamRes.status === 'fulfilled' ? (teamRes.value.data.data || []) : []
+    teamList.value = teams.value // V3.10 班组 Tab 数据源
     defectCodes.value = defRes.status === 'fulfilled' ? (defRes.value.data.data || []) : []
     employees.value = empRes.status === 'fulfilled' ? (empRes.value.data.data || []) : []
     equipmentList.value = eqpRes.status === 'fulfilled' ? (eqpRes.value.data.data || []) : []
+    routings.value = rtRes.status === 'fulfilled' ? (rtRes.value.data.data.records || []) : []
+    exceptionTypeList.value = exTypeRes.status === 'fulfilled' ? (exTypeRes.value.data.data || []) : []
   } catch {
     /* 所有子接口已用 allSettled 隔离错误 */
   } finally {
@@ -388,6 +730,181 @@ const handleTabChange = () => {
 const filterProducts = () => {}
 const filterOperations = () => {}
 const filterEmployees = () => {}
+const filterRoutings = () => {}
+
+// ========== V3.5 工艺路线 handlers ==========
+const openRoutingDialog = async (row?: any) => {
+  routingEditingId.value = row?.id || null
+  routingDialogTitle.value = row ? '编辑工艺路线' : '新增工艺路线'
+  // reset
+  routingForm.code = ''
+  routingForm.name = ''
+  routingForm.productId = null
+  routingForm.status = 'active'
+  routingForm.description = ''
+  routingForm.items = []
+  if (row) {
+    routingForm.code = row.code || ''
+    routingForm.name = row.name || ''
+    routingForm.productId = row.productId || null
+    routingForm.status = row.status || 'active'
+    routingForm.description = row.description || ''
+    // 加载明细
+    try {
+      const res = await masterDataApi.listRoutingItems(row.id)
+      routingForm.items = (res.data.data || []).map((x: any) => ({
+        operationId: x.operationId,
+        standardTime: x.standardTime,
+        description: x.description
+      }))
+    } catch {
+      routingForm.items = []
+    }
+  }
+  routingDialogVisible.value = true
+}
+
+const handleSaveRouting = async () => {
+  const valid = await routingFormRef.value?.validate().catch(() => false)
+  if (!valid) return
+  if (!routingForm.items.length) {
+    ElMessage.warning('请至少添加一道工序')
+    return
+  }
+  // 校验：每行工序必选
+  if (routingForm.items.some((x: any) => !x.operationId)) {
+    ElMessage.warning('请为每道工序选择具体工序')
+    return
+  }
+  routingSaving.value = true
+  try {
+    const items = routingForm.items.map((x: any, idx: number) => ({
+      seqNo: idx + 1,
+      operationId: x.operationId,
+      standardTime: x.standardTime || 0,
+      description: x.description || ''
+    }))
+    const payload = { routing: { ...routingForm }, items }
+    if (routingEditingId.value) {
+      await masterDataApi.updateRouting(routingEditingId.value, payload)
+      ElMessage.success('工艺路线更新成功')
+    } else {
+      await masterDataApi.createRouting(payload)
+      ElMessage.success('工艺路线创建成功')
+    }
+    routingDialogVisible.value = false
+    loadData()
+  } catch (e: any) {
+    ElMessage.error(e?.response?.data?.message || '保存失败')
+  } finally {
+    routingSaving.value = false
+  }
+}
+
+const handleDeleteRouting = async (row: any) => {
+  try {
+    await ElMessageBox.confirm(`确定删除工艺路线「${row.name}」?明细会一并删除,不可恢复。`, '删除确认', { type: 'warning' })
+    await masterDataApi.deleteRouting(row.id)
+    ElMessage.success('已删除')
+    loadData()
+  } catch (e: any) {
+    if (e !== 'cancel' && e?.message !== 'cancel') {
+      ElMessage.error(e?.response?.data?.message || '删除失败')
+    }
+  }
+}
+
+// ========== V3.10 班组 handlers ==========
+const openTeamDialog = (row?: any) => {
+  teamEditingId.value = row?.id || null
+  teamDialogTitle.value = row ? '编辑班组' : '新增班组'
+  teamForm.code = row?.code || ''
+  teamForm.name = row?.name || ''
+  teamForm.lineId = row?.lineId || null
+  teamForm.status = row?.status || 'active'
+  teamDialogVisible.value = true
+}
+
+const handleSaveTeam = async () => {
+  if (!teamFormRef.value) return
+  await teamFormRef.value.validate()
+  teamSaving.value = true
+  try {
+    const payload = { ...teamForm }
+    if (teamEditingId.value) {
+      await masterDataApi.updateTeam(teamEditingId.value, payload)
+    } else {
+      await masterDataApi.createTeam(payload)
+    }
+    ElMessage.success('已保存')
+    teamDialogVisible.value = false
+    loadData()
+  } catch (e: any) {
+    ElMessage.error(e?.response?.data?.message || '保存失败')
+  } finally {
+    teamSaving.value = false
+  }
+}
+
+const handleDeleteTeam = async (row: any) => {
+  try {
+    await ElMessageBox.confirm(`确定停用班组「${row.name}」?`, '停用确认', { type: 'warning' })
+    await masterDataApi.deleteTeam(row.id)
+    ElMessage.success('已停用')
+    loadData()
+  } catch (e: any) {
+    if (e !== 'cancel' && e?.message !== 'cancel') {
+      ElMessage.error(e?.response?.data?.message || '操作失败')
+    }
+  }
+}
+
+// ========== V3.10 异常类型 handlers ==========
+const openExceptionTypeDialog = (row?: any) => {
+  exceptionTypeEditingId.value = row?.id || null
+  exceptionTypeDialogTitle.value = row ? '编辑异常类型' : '新增异常类型'
+  exceptionTypeForm.code = row?.code || ''
+  exceptionTypeForm.name = row?.name || ''
+  exceptionTypeForm.level = row?.level || 'L2'
+  exceptionTypeForm.timeoutMinutes = row?.timeoutMinutes ?? 60
+  exceptionTypeForm.description = row?.description || ''
+  exceptionTypeForm.status = row?.status || 'active'
+  exceptionTypeDialogVisible.value = true
+}
+
+const handleSaveExceptionType = async () => {
+  if (!exceptionTypeFormRef.value) return
+  await exceptionTypeFormRef.value.validate()
+  exceptionTypeSaving.value = true
+  try {
+    const payload = { ...exceptionTypeForm }
+    if (exceptionTypeEditingId.value) {
+      await masterDataApi.updateExceptionType(exceptionTypeEditingId.value, payload)
+    } else {
+      await masterDataApi.createExceptionType(payload)
+    }
+    ElMessage.success('已保存')
+    exceptionTypeDialogVisible.value = false
+    loadData()
+  } catch (e: any) {
+    ElMessage.error(e?.response?.data?.message || '保存失败')
+  } finally {
+    exceptionTypeSaving.value = false
+  }
+}
+
+const handleDeleteExceptionType = async (row: any) => {
+  try {
+    await ElMessageBox.confirm(`确定停用异常类型「${row.name}」?历史异常记录不受影响。`, '停用确认', { type: 'warning' })
+    await masterDataApi.deleteExceptionType(row.id)
+    ElMessage.success('已停用')
+    loadData()
+  } catch (e: any) {
+    if (e !== 'cancel' && e?.message !== 'cancel') {
+      ElMessage.error(e?.response?.data?.message || '操作失败')
+    }
+  }
+}
 
 onMounted(loadData)
 

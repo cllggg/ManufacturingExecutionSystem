@@ -1,5 +1,6 @@
 import http from '../api/http'
 import { authApi, type LoginVO } from '../api/index'
+import { wsClient } from '../utils/websocket'
 
 /**
  * 用户信息（登录后驻留前端，含权限/角色/数据范围/员工上下文）
@@ -98,6 +99,8 @@ class UserStore {
     ;(window as any).__USER_INFO__ = u
     ;(window as any).__USER_PERMISSIONS__ = u.permissions
     this.emit()
+    // 登录成功后启动实时推送（避免在 main.ts 里无 token 时连不上反复重试）
+    try { wsClient.connect() } catch { /* ignore */ }
   }
 
   clear() {
@@ -109,6 +112,8 @@ class UserStore {
     ;(window as any).__USER_INFO__ = null
     ;(window as any).__USER_PERMISSIONS__ = []
     this.emit()
+    // 登出时断开 WebSocket，避免凭据失效后还在重连
+    try { wsClient.disconnect() } catch { /* ignore */ }
   }
 
   /** 主动登出 */

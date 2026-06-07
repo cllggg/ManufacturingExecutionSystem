@@ -7,6 +7,7 @@ import com.mes.common.config.websocket.NotifyWebSocketHandler;
 import com.mes.common.exception.BizException;
 import com.mes.common.exception.ErrorCode;
 import com.mes.common.response.PageResult;
+import com.mes.common.security.CurrentUser;
 import com.mes.common.security.DataScopeHelper;
 import com.mes.common.util.RedisSequenceGenerator;
 import com.mes.exception.domain.ExceptionCreateDTO;
@@ -58,7 +59,7 @@ public class ExceptionRecordService {
 
     // ========== 上报异常 ==========
 
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, noRollbackFor = BizException.class)
     public ExceptionRecordEntity createException(ExceptionCreateDTO dto) {
         ExceptionTypeEntity type = exceptionTypeMapper.selectById(dto.getExceptionTypeId());
         if (type == null) {
@@ -77,7 +78,7 @@ public class ExceptionRecordService {
         entity.setAttachmentUrl(dto.getAttachmentUrl());
         entity.setStatus("pending");
         entity.setIsPausedWorkOrder(dto.getIsPausedWorkOrder() != null && dto.getIsPausedWorkOrder());
-        entity.setReportedBy(1L);
+        entity.setReportedBy(CurrentUser.id());
         entity.setReportedTime(LocalDateTime.now());
         entity.setAssignedTo(dto.getAssignedTo() != null ? dto.getAssignedTo() : type.getDefaultHandler());
         // V3.3 根因 / 影响度
@@ -116,7 +117,7 @@ public class ExceptionRecordService {
                 EquipmentEntity equip = equipmentMapper.selectById(entity.getEquipmentId());
                 if (equip != null && !"down".equals(equip.getStatus())) {
                     equip.setStatus("down");
-                    equip.setUpdatedBy(1L);
+                    equip.setUpdatedBy(CurrentUser.id());
                     equip.setUpdatedTime(LocalDateTime.now());
                     equipmentMapper.updateById(equip);
                     log.info("Equipment status -> down due to exception: equipId={}, exceptionNo={}",
@@ -164,6 +165,15 @@ public class ExceptionRecordService {
 
     @Transactional(rollbackFor = Exception.class)
     public ExceptionRecordEntity processException(Long id, String processResult) {
+        return processException(id, processResult, false);
+    }
+
+    /**
+     * V4.1 处理异常（可选恢复工单）
+     * @param resumeWorkOrder 是否在处理后恢复被暂停的工单
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ExceptionRecordEntity processException(Long id, String processResult, boolean resumeWorkOrder) {
         ExceptionRecordEntity entity = exceptionRecordMapper.selectById(id);
         if (entity == null) throw new BizException(ErrorCode.RESOURCE_NOT_FOUND);
         if (!"accepted".equals(entity.getStatus())) {
@@ -172,6 +182,23 @@ public class ExceptionRecordService {
         entity.setStatus("processed");
         entity.setProcessResult(processResult);
         exceptionRecordMapper.updateById(entity);
+
+        // V4.1 处理异常后可选恢复工单（现场主管可在处理完成后立即恢复生产）
+        if (resumeWorkOrder && entity.getIsPausedWorkOrder() != null && entity.getIsPausedWorkOrder()
+                && entity.getWorkOrderId() != null) {
+            try {
+                var wo = workOrderService.getWorkOrder(entity.getWorkOrderId());
+                if ("paused".equals(wo.getStatus())) {
+                    workOrderService.resumeWorkOrder(entity.getWorkOrderId());
+                    log.info("WorkOrder resumed after exception processed: woId={}, exceptionNo={}",
+                            entity.getWorkOrderId(), entity.getExceptionNo());
+                }
+            } catch (Exception e) {
+                log.error("Failed to resume work order after exception processed, woId={}, exceptionNo={}",
+                        entity.getWorkOrderId(), entity.getExceptionNo(), e);
+            }
+        }
+
         return entity;
     }
 
@@ -184,58 +211,83 @@ public class ExceptionRecordService {
         if (!"processed".equals(entity.getStatus())) {
             throw new BizException(ErrorCode.BIZ_RULE_ERROR, "只有已处理的异常才能关闭");
         }
+
+        // V4.0 关闭前一致性检查：确保工单状态与异常状态一致
+        if (entity.getWorkOrderId() != null) {
+            var wo = workOrderService.getWorkOrder(entity.getWorkOrderId());
+            if (wo == null) {
+                log.warn("Exception close: associated work order not found, woId={}, exceptionNo={}",
+                        entity.getWorkOrderId(), entity.getExceptionNo());
+            } else if (entity.getIsPausedWorkOrder() != null && entity.getIsPausedWorkOrder()
+                    && !"paused".equals(wo.getStatus())) {
+                log.info("Exception close: work order not paused (may have been manually resumed), woId={}, status={}",
+                        entity.getWorkOrderId(), wo.getStatus());
+            }
+        }
+
         entity.setStatus("closed");
-        entity.setClosedBy(1L);
+        entity.setClosedBy(CurrentUser.id());
         entity.setClosedTime(LocalDateTime.now());
         exceptionRecordMapper.updateById(entity);
         log.info("Exception closed: no={}", entity.getExceptionNo());
 
-        // 联动：恢复被暂停的工单（仅当工单仍处于暂停状态 + 本次异常确实暂停过工单）
-        if (entity.getIsPausedWorkOrder() != null && entity.getIsPausedWorkOrder()
-                && entity.getWorkOrderId() != null) {
-            try {
-                var wo = workOrderService.getWorkOrder(entity.getWorkOrderId());
-                if ("paused".equals(wo.getStatus())) {
-                    workOrderService.resumeWorkOrder(entity.getWorkOrderId());
-                    log.info("WorkOrder resumed after exception closed: woId={}, exceptionNo={}",
-                            entity.getWorkOrderId(), entity.getExceptionNo());
-                } else {
-                    log.info("WorkOrder not in paused state, skip resume: woId={}, currentStatus={}",
-                            entity.getWorkOrderId(), wo.getStatus());
-                }
-            } catch (Exception e) {
-                log.error("Failed to resume work order after exception closed, woId={}, exceptionNo={}",
-                        entity.getWorkOrderId(), entity.getExceptionNo(), e);
-            }
-        }
-
-        // V3.3 联动：检查设备是否还有其它未关闭异常，若无则恢复 idle
-        if (entity.getEquipmentId() != null) {
-            try {
-                long otherOpen = exceptionRecordMapper.selectCount(new LambdaQueryWrapper<ExceptionRecordEntity>()
-                        .eq(ExceptionRecordEntity::getEquipmentId, entity.getEquipmentId())
-                        .ne(ExceptionRecordEntity::getId, id)
-                        .in(ExceptionRecordEntity::getStatus, "pending", "accepted", "processed"));
-                if (otherOpen == 0) {
-                    EquipmentEntity equip = equipmentMapper.selectById(entity.getEquipmentId());
-                    if (equip != null && "down".equals(equip.getStatus())) {
-                        equip.setStatus("idle");
-                        equip.setUpdatedBy(1L);
-                        equip.setUpdatedTime(LocalDateTime.now());
-                        equipmentMapper.updateById(equip);
-                        log.info("Equipment status -> idle (no other open exceptions): equipId={}",
-                                entity.getEquipmentId());
-                    }
-                } else {
-                    log.info("Equipment still has {} open exceptions, keep down: equipId={}",
-                            otherOpen, entity.getEquipmentId());
-                }
-            } catch (Exception e) {
-                log.error("Failed to recover equipment status, equipId={}", entity.getEquipmentId(), e);
-            }
-        }
+        recoverWorkOrder(entity);
+        recoverEquipment(entity, id);
 
         return entity;
+    }
+
+    /**
+     * 关闭异常后恢复被暂停的工单
+     */
+    private void recoverWorkOrder(ExceptionRecordEntity entity) {
+        if (entity.getIsPausedWorkOrder() == null || !entity.getIsPausedWorkOrder()
+                || entity.getWorkOrderId() == null) {
+            return;
+        }
+        try {
+            var wo = workOrderService.getWorkOrder(entity.getWorkOrderId());
+            if ("paused".equals(wo.getStatus())) {
+                workOrderService.resumeWorkOrder(entity.getWorkOrderId());
+                log.info("WorkOrder resumed after exception closed: woId={}, exceptionNo={}",
+                        entity.getWorkOrderId(), entity.getExceptionNo());
+            } else {
+                log.info("WorkOrder not in paused state, skip resume: woId={}, currentStatus={}",
+                        entity.getWorkOrderId(), wo.getStatus());
+            }
+        } catch (Exception e) {
+            log.error("Failed to resume work order after exception closed, woId={}, exceptionNo={}",
+                    entity.getWorkOrderId(), entity.getExceptionNo(), e);
+        }
+    }
+
+    /**
+     * 关闭异常后检查设备是否还有其它未关闭异常，若无则恢复 idle
+     */
+    private void recoverEquipment(ExceptionRecordEntity entity, Long exceptionId) {
+        if (entity.getEquipmentId() == null) return;
+        try {
+            long otherOpen = exceptionRecordMapper.selectCount(new LambdaQueryWrapper<ExceptionRecordEntity>()
+                    .eq(ExceptionRecordEntity::getEquipmentId, entity.getEquipmentId())
+                    .ne(ExceptionRecordEntity::getId, exceptionId)
+                    .in(ExceptionRecordEntity::getStatus, "pending", "accepted", "processed"));
+            if (otherOpen == 0) {
+                EquipmentEntity equip = equipmentMapper.selectById(entity.getEquipmentId());
+                if (equip != null && "down".equals(equip.getStatus())) {
+                    equip.setStatus("idle");
+                    equip.setUpdatedBy(CurrentUser.id());
+                    equip.setUpdatedTime(LocalDateTime.now());
+                    equipmentMapper.updateById(equip);
+                    log.info("Equipment status -> idle (no other open exceptions): equipId={}",
+                            entity.getEquipmentId());
+                }
+            } else {
+                log.info("Equipment still has {} open exceptions, keep down: equipId={}",
+                        otherOpen, entity.getEquipmentId());
+            }
+        } catch (Exception e) {
+            log.error("Failed to recover equipment status, equipId={}", entity.getEquipmentId(), e);
+        }
     }
 
     // ========== 超时检测（定时任务调用）==========

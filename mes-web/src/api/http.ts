@@ -28,6 +28,42 @@ const http: AxiosInstance = axios.create({
   }
 })
 
+// 防重复弹窗锁：避免多个并发请求同时触发登录过期/权限不足弹窗
+let authDialogLocked = false
+
+function showAuthDialog(type: 'expired' | 'forbidden') {
+  if (authDialogLocked) return
+  authDialogLocked = true
+  const onClose = () => { authDialogLocked = false }
+
+  if (type === 'forbidden') {
+    ElMessageBox.alert(
+      '您当前角色没有执行该操作的权限',
+      '权限不足',
+      { type: 'warning', confirmButtonText: '我知道了' }
+    ).then(onClose).catch(onClose)
+  } else {
+    ElMessageBox.confirm('登录状态已失效，是否重新登录？', '登录已过期', {
+      type: 'warning',
+      confirmButtonText: '重新登录',
+      cancelButtonText: '取消',
+      closeOnClickModal: false
+    }).then(() => {
+      authDialogLocked = false
+      userStore.clear()
+      if (router.currentRoute.value.name !== 'Login') {
+        router.push({ name: 'Login', query: { redirect: router.currentRoute.value.fullPath } })
+      }
+    }).catch(() => {
+      authDialogLocked = false
+      userStore.clear()
+      if (router.currentRoute.value.name !== 'Login') {
+        router.push({ name: 'Login' })
+      }
+    })
+  }
+}
+
 http.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem('token')
@@ -47,32 +83,12 @@ http.interceptors.response.use(
     if (res.code !== 0) {
       // 10004: 业务无权限；403: HTTP 无权限
       if (res.code === 10004) {
-        ElMessageBox.alert(
-          res.message || '您当前角色没有执行该操作的权限',
-          '权限不足',
-          { type: 'warning', confirmButtonText: '我知道了' }
-        )
+        showAuthDialog('forbidden')
         return Promise.reject(new Error(res.message || 'forbidden'))
       }
       ElMessage.error(res.message || '请求失败')
       if (res.code === 10005) {
-        // E3: 登录过期/未登录 - 友好提示
-        ElMessageBox.confirm('登录状态已失效，是否重新登录？', '登录已过期', {
-          type: 'warning',
-          confirmButtonText: '重新登录',
-          cancelButtonText: '取消',
-          closeOnClickModal: false
-        }).then(() => {
-          userStore.clear()
-          if (router.currentRoute.value.name !== 'Login') {
-            router.push({ name: 'Login', query: { redirect: router.currentRoute.value.fullPath } })
-          }
-        }).catch(() => {
-          userStore.clear()
-          if (router.currentRoute.value.name !== 'Login') {
-            router.push({ name: 'Login' })
-          }
-        })
+        showAuthDialog('expired')
       }
       return Promise.reject(new Error(res.message))
     }
@@ -83,22 +99,7 @@ http.interceptors.response.use(
     if (error?.response?.status === 404) return Promise.reject(error)
     // E3: HTTP 401 - 业务未捕获到的 token 失效
     if (error?.response?.status === 401) {
-      ElMessageBox.confirm('登录状态已失效或权限不足，是否重新登录？', '登录已过期', {
-        type: 'warning',
-        confirmButtonText: '重新登录',
-        cancelButtonText: '取消',
-        closeOnClickModal: false
-      }).then(() => {
-        userStore.clear()
-        if (router.currentRoute.value.name !== 'Login') {
-          router.push({ name: 'Login', query: { redirect: router.currentRoute.value.fullPath } })
-        }
-      }).catch(() => {
-        userStore.clear()
-        if (router.currentRoute.value.name !== 'Login') {
-          router.push({ name: 'Login' })
-        }
-      })
+      showAuthDialog('expired')
       return Promise.reject(error)
     }
     ElMessage.error(error?.response?.data?.message || error.message || '网络异常')

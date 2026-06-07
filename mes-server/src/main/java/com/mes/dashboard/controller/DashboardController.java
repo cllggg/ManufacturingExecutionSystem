@@ -6,6 +6,7 @@ import com.mes.dashboard.service.DashboardService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -76,5 +77,36 @@ public class DashboardController {
     @GetMapping("/exception-by-level")
     public R<Map<String, Long>> exceptionByLevel() {
         return R.ok(dashboardService.getExceptionByLevel());
+    }
+
+    /**
+     * V3.7 - 工序维度的良率/产量(用于 Dashboard 工序良率柱图)
+     * 默认统计最近 30 天
+     */
+    @GetMapping("/operation-quality")
+    public R<List<DashboardVO.OperationQualityItem>> operationQuality(
+            @RequestParam(defaultValue = "30") int days) {
+        return R.ok(dashboardService.getOperationQuality(days));
+    }
+
+    /**
+     * V3.9 - 设备 OEE 排行(用于 Dashboard 设备 OEE 看板)
+     * 默认统计最近 30 天
+     */
+    @GetMapping("/equipment-oee")
+    public R<List<DashboardVO.EquipmentOEEItem>> equipmentOEE(
+            @RequestParam(defaultValue = "30") int days) {
+        return R.ok(dashboardService.getEquipmentOEE(days));
+    }
+
+    /**
+     * V3.11 - 设备 OEE 深钻详情
+     * 单台设备的时间窗聚合 + 日趋势 + 异常/不良计数 + 最近异常
+     */
+    @GetMapping("/equipment-oee/{equipmentId}")
+    public R<DashboardVO.EquipmentOEEDetail> equipmentOEEDetail(
+            @PathVariable Long equipmentId,
+            @RequestParam(defaultValue = "30") int days) {
+        return R.ok(dashboardService.getEquipmentOEEDetail(equipmentId, days));
     }
 }

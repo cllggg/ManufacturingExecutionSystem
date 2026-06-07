@@ -6,8 +6,20 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.mes.common.exception.BizException;
 import com.mes.common.exception.ErrorCode;
 import com.mes.common.response.PageResult;
+import com.mes.common.security.CurrentUser;
 import com.mes.common.security.DataScopeHelper;
 import com.mes.common.util.RedisSequenceGenerator;
+import com.mes.exception.repository.ExceptionRecordMapper;
+import com.mes.exception.domain.entity.ExceptionRecordEntity;
+import com.mes.masterdata.domain.entity.OperationEntity;
+import com.mes.masterdata.domain.entity.RoutingEntity;
+import com.mes.masterdata.domain.entity.RoutingItemEntity;
+import com.mes.masterdata.repository.OperationMapper;
+import com.mes.masterdata.repository.RoutingItemMapper;
+import com.mes.masterdata.repository.RoutingMapper;
+import com.mes.report.repository.ProductionReportMapper;
+import com.mes.report.domain.entity.ProductionReportEntity;
+import com.mes.workorder.domain.RoutingProgressVO;
 import com.mes.workorder.domain.WorkOrderCreateDTO;
 import com.mes.workorder.domain.WorkOrderUpdateDTO;
 import com.mes.workorder.domain.WorkOrderVO;
@@ -21,6 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -30,16 +43,36 @@ import java.util.stream.Collectors;
 public class WorkOrderService {
 
     private final WorkOrderMapper workOrderMapper;
+    private final RoutingMapper routingMapper;
+    private final RoutingItemMapper routingItemMapper;
+    private final OperationMapper operationMapper;
+    private final ProductionReportMapper productionReportMapper;
+    private final ExceptionRecordMapper exceptionRecordMapper;
     private final RedisSequenceGenerator redisSequenceGenerator;
 
     // ========== 查询 ==========
 
     public PageResult<WorkOrderVO> pageWorkOrders(int pageNo, int pageSize, String status, Long lineId, String keyword) {
+        return pageWorkOrders(pageNo, pageSize, status, lineId, keyword, null, false);
+    }
+
+    /**
+     * V3.7 - 支持 withRoutingProgress 选项。
+     * 注意:开启后会触发每条记录的工序进度聚合计算,会多 1 次主表查询 + N*1 报工聚合 + N*1 路线查询。
+     * 仅列表需要时再开启,详情页另走 getRoutingProgress 端点。
+     * V4.1 - 支持 lotNo 筛选
+     */
+    public PageResult<WorkOrderVO> pageWorkOrders(int pageNo, int pageSize, String status, Long lineId, String keyword, boolean withRoutingProgress) {
+        return pageWorkOrders(pageNo, pageSize, status, lineId, keyword, null, withRoutingProgress);
+    }
+
+    public PageResult<WorkOrderVO> pageWorkOrders(int pageNo, int pageSize, String status, Long lineId, String keyword, String lotNo, boolean withRoutingProgress) {
         Page<WorkOrderEntity> page = new Page<>(pageNo, pageSize);
         QueryWrapper<WorkOrderEntity> qw = new QueryWrapper<>();
         qw.eq("tenant_id", "default");
         if (status != null && !status.isEmpty()) qw.eq("status", status);
         if (lineId != null) qw.eq("line_id", lineId);
+        if (lotNo != null && !lotNo.isEmpty()) qw.eq("lot_no", lotNo);
         if (keyword != null && !keyword.isEmpty()) {
             qw.and(w -> w.like("work_order_no", keyword)
                     .or().like("product_code", keyword)
@@ -55,7 +88,27 @@ public class WorkOrderService {
                 .map(this::toVO)
                 .collect(Collectors.toList());
 
+        if (withRoutingProgress) {
+            for (WorkOrderVO vo : records) {
+                try {
+                    vo.setRoutingProgress(buildRoutingProgressLite(vo.getId()));
+                } catch (Exception e) {
+                    log.warn("加载工单{}路线进度失败:{}", vo.getId(), e.getMessage());
+                    vo.setRoutingProgress(new RoutingProgressVO());
+                }
+            }
+        }
+
         return PageResult.of(records, result.getTotal(), pageNo, pageSize);
+    }
+
+    /** V3.7 - 内部复用:与 getRoutingProgress 类似但只填充工序进度概要(避免重复代码) */
+    private RoutingProgressVO buildRoutingProgressLite(Long workOrderId) {
+        WorkOrderEntity entity = workOrderMapper.selectById(workOrderId);
+        if (entity == null) {
+            return new RoutingProgressVO();
+        }
+        return getRoutingProgress(workOrderId);
     }
 
     /** 按状态统计工单数（用于顶部统计卡片） */
@@ -125,7 +178,7 @@ public class WorkOrderService {
                 ? dto.getLotNo()
                 : ("LOT-" + entity.getWorkOrderNo()));
         entity.setTenantId("default");
-        entity.setCreatedBy(1L);
+        entity.setCreatedBy(CurrentUser.id());
         entity.setCreatedTime(LocalDateTime.now());
         entity.setVersion(1);
 
@@ -169,7 +222,7 @@ public class WorkOrderService {
         if (dto.getLotNo() != null && !dto.getLotNo().isEmpty()) {
             entity.setLotNo(dto.getLotNo());
         }
-        entity.setUpdatedBy(1L);
+        entity.setUpdatedBy(CurrentUser.id());
         entity.setUpdatedTime(LocalDateTime.now());
 
         int rows = workOrderMapper.updateById(entity);
@@ -191,7 +244,7 @@ public class WorkOrderService {
         assertStatus(entity, WorkOrderStatus.DRAFT);
 
         entity.setStatus(WorkOrderStatus.RELEASED.getCode());
-        entity.setUpdatedBy(1L);
+        entity.setUpdatedBy(CurrentUser.id());
         entity.setUpdatedTime(LocalDateTime.now());
         workOrderMapper.updateById(entity);
         return toVO(entity);
@@ -199,6 +252,9 @@ public class WorkOrderService {
 
     // ========== 开工 ==========
 
+    /**
+     * V4.0 开工后进入「待首件确认」状态，需质检确认首件后才能正式生产
+     */
     @Transactional(rollbackFor = Exception.class)
     public WorkOrderVO startWorkOrder(Long id) {
         WorkOrderEntity entity = workOrderMapper.selectById(id);
@@ -210,34 +266,97 @@ public class WorkOrderService {
         // 可选：检查同一产线是否有其他生产中工单（由配置控制）
         Long count = workOrderMapper.selectCount(new LambdaQueryWrapper<WorkOrderEntity>()
                 .eq(WorkOrderEntity::getLineId, entity.getLineId())
-                .eq(WorkOrderEntity::getStatus, WorkOrderStatus.IN_PROCESS.getCode())
+                .in(WorkOrderEntity::getStatus, java.util.List.of(
+                        WorkOrderStatus.FIRST_PIECE_PENDING.getCode(),
+                        WorkOrderStatus.IN_PROCESS.getCode()))
                 .ne(WorkOrderEntity::getId, id));
         if (count > 0) {
             throw new BizException(ErrorCode.WO_LINE_OCCUPIED);
         }
 
-        entity.setStatus(WorkOrderStatus.IN_PROCESS.getCode());
+        entity.setStatus(WorkOrderStatus.FIRST_PIECE_PENDING.getCode());
         entity.setActualStartTime(LocalDateTime.now());
-        entity.setUpdatedBy(1L);
+        entity.setUpdatedBy(CurrentUser.id());
         entity.setUpdatedTime(LocalDateTime.now());
         workOrderMapper.updateById(entity);
-        log.info("WorkOrder started: no={}", entity.getWorkOrderNo());
+        log.info("WorkOrder started (first piece pending): no={}", entity.getWorkOrderNo());
         return toVO(entity);
+    }
+
+    // ========== 首件确认 (V4.0) ==========
+
+    /**
+     * 首件确认通过：状态从 first_piece_pending → in_process
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public WorkOrderVO approveFirstPiece(Long id) {
+        WorkOrderEntity entity = workOrderMapper.selectById(id);
+        if (entity == null) {
+            throw new BizException(ErrorCode.RESOURCE_NOT_FOUND);
+        }
+        assertStatus(entity, WorkOrderStatus.FIRST_PIECE_PENDING);
+
+        int rows = workOrderMapper.updateStatusWithVersion(id, entity.getVersion(),
+                WorkOrderStatus.FIRST_PIECE_PENDING.getCode(),
+                WorkOrderStatus.IN_PROCESS.getCode(), CurrentUser.id());
+        if (rows == 0) {
+            throw new BizException(ErrorCode.REPORT_DUP_SUBMIT, "首件确认失败，数据已被其他操作修改，请刷新后重试");
+        }
+        log.info("First piece approved: no={}", entity.getWorkOrderNo());
+        return getWorkOrder(id);
+    }
+
+    /**
+     * 首件确认退回：状态从 first_piece_pending → released（需重新开工）
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public WorkOrderVO rejectFirstPiece(Long id, String reason) {
+        WorkOrderEntity entity = workOrderMapper.selectById(id);
+        if (entity == null) {
+            throw new BizException(ErrorCode.RESOURCE_NOT_FOUND);
+        }
+        assertStatus(entity, WorkOrderStatus.FIRST_PIECE_PENDING);
+
+        int rows = workOrderMapper.updateStatusWithVersion(id, entity.getVersion(),
+                WorkOrderStatus.FIRST_PIECE_PENDING.getCode(),
+                WorkOrderStatus.RELEASED.getCode(), CurrentUser.id());
+        if (rows == 0) {
+            throw new BizException(ErrorCode.REPORT_DUP_SUBMIT, "首件退回失败，数据已被其他操作修改，请刷新后重试");
+        }
+        log.info("First piece rejected: no={}, reason={}", entity.getWorkOrderNo(), reason);
+        return getWorkOrder(id);
     }
 
     // ========== 暂停 ==========
 
     @Transactional(rollbackFor = Exception.class)
     public WorkOrderVO pauseWorkOrder(Long id, String reason) {
+        return pauseWorkOrder(id, reason, null);
+    }
+
+    /**
+     * V4.0 暂停工单（支持结构化暂停类型）
+     * @param pauseType 暂停类型：material_shortage, equipment_fault, quality_issue, manpower_shortage, other
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public WorkOrderVO pauseWorkOrder(Long id, String reason, String pauseType) {
         WorkOrderEntity entity = workOrderMapper.selectById(id);
         if (entity == null) {
             throw new BizException(ErrorCode.RESOURCE_NOT_FOUND);
         }
-        assertStatus(entity, WorkOrderStatus.IN_PROCESS);
+        // V4.0 允许在 first_piece_pending 和 in_process 状态下暂停
+        if (!entity.getStatus().equals(WorkOrderStatus.FIRST_PIECE_PENDING.getCode())
+                && !entity.getStatus().equals(WorkOrderStatus.IN_PROCESS.getCode())) {
+            throw new BizException(ErrorCode.WO_STATUS_INVALID,
+                    String.format("工单[%s]当前状态为%s，不可暂停", entity.getWorkOrderNo(), entity.getStatus()));
+        }
 
+        // V4.1 记录暂停前状态，再变更状态为 PAUSED
+        entity.setPrePauseStatus(entity.getStatus());
         entity.setStatus(WorkOrderStatus.PAUSED.getCode());
         entity.setPauseReason(reason);
-        entity.setUpdatedBy(1L);
+        entity.setPauseType(pauseType != null ? pauseType : "other");
+        entity.setUpdatedBy(CurrentUser.id());
         entity.setUpdatedTime(LocalDateTime.now());
         workOrderMapper.updateById(entity);
         return toVO(entity);
@@ -253,9 +372,22 @@ public class WorkOrderService {
         }
         assertStatus(entity, WorkOrderStatus.PAUSED);
 
-        entity.setStatus(WorkOrderStatus.IN_PROCESS.getCode());
+        // V4.1 使用暂停前记录的状态精确恢复，回退到 countReportsByWorkOrder 作为兜底
+        String targetStatus;
+        if (entity.getPrePauseStatus() != null && !entity.getPrePauseStatus().isEmpty()) {
+            targetStatus = entity.getPrePauseStatus();
+        } else {
+            Long reportCount = workOrderMapper.countReportsByWorkOrder(id);
+            targetStatus = reportCount != null && reportCount > 0
+                    ? WorkOrderStatus.IN_PROCESS.getCode()
+                    : WorkOrderStatus.FIRST_PIECE_PENDING.getCode();
+        }
+
+        entity.setStatus(targetStatus);
         entity.setPauseReason(null);
-        entity.setUpdatedBy(1L);
+        entity.setPauseType(null);
+        entity.setPrePauseStatus(null);
+        entity.setUpdatedBy(CurrentUser.id());
         entity.setUpdatedTime(LocalDateTime.now());
         workOrderMapper.updateById(entity);
         return toVO(entity);
@@ -271,14 +403,40 @@ public class WorkOrderService {
         }
         assertStatus(entity, WorkOrderStatus.IN_PROCESS);
 
-        // 可选：检查是否有报工记录
+        // 检查是否有报工记录
         if (entity.getReportedQty().compareTo(BigDecimal.ZERO) <= 0) {
             throw new BizException(ErrorCode.WO_NO_REPORT);
         }
 
+        // V4.0 工序完整性校验：有工艺路线时，确认所有工序都已报工
+        RoutingProgressVO routingProgress = getRoutingProgress(id);
+        if (Boolean.TRUE.equals(routingProgress.getHasRouting())) {
+            List<RoutingProgressVO.OperationProgress> operations = routingProgress.getItems();
+            if (operations != null && !operations.isEmpty()) {
+                List<String> unreportedOps = new ArrayList<>();
+                for (RoutingProgressVO.OperationProgress op : operations) {
+                    BigDecimal reported = op.getReportedQty() != null ? op.getReportedQty() : BigDecimal.ZERO;
+                    if (reported.compareTo(BigDecimal.ZERO) <= 0) {
+                        unreportedOps.add(op.getOperationName() != null
+                                ? op.getOperationName() : "工序" + op.getSeqNo());
+                    }
+                }
+                if (!unreportedOps.isEmpty()) {
+                    throw new BizException(ErrorCode.WO_STATUS_INVALID,
+                            String.format("以下工序尚未报工，无法完工：%s", String.join("、", unreportedOps)));
+                }
+            }
+        }
+
+        // V4.0 报工量与计划量一致性检查：告警但不阻止
+        if (entity.getReportedQty().compareTo(entity.getPlanQty()) > 0) {
+            log.warn("WorkOrder complete: reportedQty({}) exceeds planQty({}), wo={}",
+                    entity.getReportedQty(), entity.getPlanQty(), entity.getWorkOrderNo());
+        }
+
         int rows = workOrderMapper.updateStatusWithVersion(id, entity.getVersion(),
                 WorkOrderStatus.IN_PROCESS.getCode(),
-                WorkOrderStatus.COMPLETED.getCode(), 1L);
+                WorkOrderStatus.COMPLETED.getCode(), CurrentUser.id());
         if (rows == 0) {
             throw new BizException(ErrorCode.REPORT_DUP_SUBMIT, "完工失败，数据已被其他操作修改，请刷新后重试");
         }
@@ -298,8 +456,18 @@ public class WorkOrderService {
         }
         assertStatus(entity, WorkOrderStatus.COMPLETED);
 
+        // V4.0 异常关闭一致性检查：检查工单是否有关联的未关闭异常
+        LambdaQueryWrapper<ExceptionRecordEntity> qw = new LambdaQueryWrapper<ExceptionRecordEntity>()
+                .eq(ExceptionRecordEntity::getWorkOrderId, id)
+                .in(ExceptionRecordEntity::getStatus, "pending", "accepted", "processed");
+        long openExceptions = exceptionRecordMapper.selectCount(qw);
+        if (openExceptions > 0) {
+            log.warn("WorkOrder close: {} open exceptions still exist, woId={}, count={}",
+                    entity.getWorkOrderNo(), id, openExceptions);
+        }
+
         entity.setStatus(WorkOrderStatus.CLOSED.getCode());
-        entity.setUpdatedBy(1L);
+        entity.setUpdatedBy(CurrentUser.id());
         entity.setUpdatedTime(LocalDateTime.now());
         workOrderMapper.updateById(entity);
         return toVO(entity);
@@ -320,7 +488,7 @@ public class WorkOrderService {
 
         entity.setStatus(WorkOrderStatus.CANCELLED.getCode());
         entity.setCancelReason(reason);
-        entity.setUpdatedBy(1L);
+        entity.setUpdatedBy(CurrentUser.id());
         entity.setUpdatedTime(LocalDateTime.now());
         workOrderMapper.updateById(entity);
         return toVO(entity);
@@ -363,6 +531,7 @@ public class WorkOrderService {
         vo.setActualStartTime(entity.getActualStartTime());
         vo.setActualEndTime(entity.getActualEndTime());
         vo.setPauseReason(entity.getPauseReason());
+        vo.setPauseType(entity.getPauseType());
         vo.setCancelReason(entity.getCancelReason());
         vo.setRemark(entity.getRemark());
         vo.setSource(entity.getSource());
@@ -417,5 +586,150 @@ public class WorkOrderService {
             throw new BizException(ErrorCode.REPORT_DUP_SUBMIT, "报工删除失败，工单数据已被修改，请刷新后重试");
         }
         return true;
+    }
+
+    // ========== V3.6 工艺路线进度 ==========
+
+    /**
+     * 加载工单关联的工艺路线 + 各工序累计报工情况 + 当前应进行的工序。
+     * 业务流程:
+     *   1) 查工单实体,无数据抛 404
+     *   2) 查产品下的 active 工艺路线(按 routing_id 优先,无则按 product_id 关联)
+     *   3) 加载工序明细(按 seq_no ASC)
+     *   4) 按 operationId group by 统计该工单已报工数(从 production_report 拉数据)
+     *   5) 推断每道工序状态:未报工=pending / 已报工未达计划=in_progress / 达到或超过计划=completed
+     *   6) 首个非 completed 的工序标记 isCurrent=true
+     *   7) 全 completed 时 currentSeqNo=null(代表工单所有工序都已完成)
+     */
+    public RoutingProgressVO getRoutingProgress(Long workOrderId) {
+        WorkOrderEntity entity = workOrderMapper.selectById(workOrderId);
+        if (entity == null) {
+            throw new BizException(ErrorCode.RESOURCE_NOT_FOUND);
+        }
+
+        RoutingProgressVO vo = new RoutingProgressVO();
+        vo.setPlanQty(entity.getPlanQty());
+
+        // 1) 解析工艺路线(优先用工单的 routingId,无则按产品反查 active 路线)
+        RoutingEntity routing = null;
+        if (entity.getRoutingId() != null) {
+            routing = routingMapper.selectById(entity.getRoutingId());
+        }
+        if (routing == null && entity.getProductId() != null) {
+            routing = routingMapper.selectOne(
+                    new LambdaQueryWrapper<RoutingEntity>()
+                            .eq(RoutingEntity::getProductId, entity.getProductId())
+                            .eq(RoutingEntity::getStatus, "active")
+                            .orderByDesc(RoutingEntity::getCreatedTime)
+                            .last("LIMIT 1"));
+        }
+
+        if (routing == null) {
+            vo.setHasRouting(false);
+            vo.setItems(java.util.Collections.emptyList());
+            return vo;
+        }
+
+        vo.setHasRouting(true);
+        vo.setRoutingId(routing.getId());
+        vo.setRoutingCode(routing.getCode());
+        vo.setRoutingName(routing.getName());
+
+        // 2) 加载工序明细
+        List<RoutingItemEntity> items = routingItemMapper.selectList(
+                new LambdaQueryWrapper<RoutingItemEntity>()
+                        .eq(RoutingItemEntity::getRoutingId, routing.getId())
+                        .orderByAsc(RoutingItemEntity::getSeqNo));
+
+        // 3) 一次性拉取该工单的所有报工,内存 group by 聚合
+        List<ProductionReportEntity> reports = productionReportMapper.selectList(
+                new LambdaQueryWrapper<ProductionReportEntity>()
+                        .eq(ProductionReportEntity::getWorkOrderId, workOrderId)
+                        .isNotNull(ProductionReportEntity::getOperationId));
+
+        java.util.Map<Long, BigDecimal[]> agg = new java.util.HashMap<>(); // opId -> [reported, good, defect]
+        java.util.Map<Long, Integer> count = new java.util.HashMap<>();    // opId -> reportCount
+        for (ProductionReportEntity r : reports) {
+            Long opId = r.getOperationId();
+            if (opId == null) continue;
+            BigDecimal[] stat = agg.computeIfAbsent(opId, k -> new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO});
+            stat[0] = stat[0].add(r.getReportQty() == null ? BigDecimal.ZERO : r.getReportQty());
+            stat[1] = stat[1].add(r.getGoodQty() == null ? BigDecimal.ZERO : r.getGoodQty());
+            stat[2] = stat[2].add(r.getDefectQty() == null ? BigDecimal.ZERO : r.getDefectQty());
+            count.merge(opId, 1, (a, b) -> a + b);
+        }
+
+        // 4) 批量加载工序基础信息(避免 N+1)
+        java.util.Map<Long, OperationEntity> opMap = new java.util.HashMap<>();
+        if (!items.isEmpty()) {
+            java.util.List<Long> opIds = items.stream()
+                    .map(RoutingItemEntity::getOperationId)
+                    .filter(java.util.Objects::nonNull)
+                    .distinct()
+                    .collect(java.util.stream.Collectors.toList());
+            if (!opIds.isEmpty()) {
+                List<OperationEntity> ops = operationMapper.selectBatchIds(opIds);
+                for (OperationEntity o : ops) {
+                    opMap.put(o.getId(), o);
+                }
+            }
+        }
+
+        // 5) 组装进度明细
+        java.util.List<RoutingProgressVO.OperationProgress> progresses = new java.util.ArrayList<>();
+        Integer currentSeqNo = null;
+        BigDecimal planQty = entity.getPlanQty() == null ? BigDecimal.ZERO : entity.getPlanQty();
+
+        for (RoutingItemEntity it : items) {
+            RoutingProgressVO.OperationProgress p = new RoutingProgressVO.OperationProgress();
+            p.setId(it.getId());
+            p.setSeqNo(it.getSeqNo());
+            p.setOperationId(it.getOperationId());
+            p.setStandardTime(it.getStandardTime());
+            p.setDescription(it.getDescription());
+
+            OperationEntity op = it.getOperationId() == null ? null : opMap.get(it.getOperationId());
+            if (op != null) {
+                p.setOperationCode(op.getCode());
+                p.setOperationName(op.getName());
+            }
+
+            BigDecimal[] stat = agg.get(it.getOperationId());
+            if (stat != null) {
+                p.setReportedQty(stat[0]);
+                p.setGoodQty(stat[1]);
+                p.setDefectQty(stat[2]);
+            } else {
+                p.setReportedQty(BigDecimal.ZERO);
+                p.setGoodQty(BigDecimal.ZERO);
+                p.setDefectQty(BigDecimal.ZERO);
+            }
+            p.setReportCount(count.getOrDefault(it.getOperationId(), 0));
+
+            // 状态判定
+            String status;
+            if (p.getReportedQty().compareTo(planQty) >= 0) {
+                status = "completed";
+            } else if (p.getReportedQty().compareTo(BigDecimal.ZERO) > 0) {
+                status = "in_progress";
+            } else {
+                status = "pending";
+            }
+            p.setStatus(status);
+            p.setIsCurrent(false);
+            progresses.add(p);
+        }
+
+        // 6) 推进 currentSeqNo:首个 status != completed
+        for (RoutingProgressVO.OperationProgress p : progresses) {
+            if (!"completed".equals(p.getStatus())) {
+                p.setIsCurrent(true);
+                currentSeqNo = p.getSeqNo();
+                break;
+            }
+        }
+        vo.setCurrentSeqNo(currentSeqNo);
+        vo.setItems(progresses);
+        return vo;
     }
 }

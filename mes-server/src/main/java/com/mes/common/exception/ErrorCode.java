@@ -26,6 +26,8 @@ public enum ErrorCode {
     REPORT_DUP_SUBMIT(21001, "重复提交，请勿多次点击"),
     REPORT_QTY_INVALID(21002, "良品与不良数量之和不等于报工总数"),
     REPORT_WO_NOT_IN_PROCESS(21003, "工单不在生产中状态，不可报工"),
+    REPORT_OP_SEQ_INVALID(21004, "工序顺序错误：请先完成前序工序的报工"),
+    REPORT_OP_NOT_CURRENT(21005, "当前工序不是该工序，请按工艺路线顺序报工"),
 
     // ========== 质量相关 (22000-22999) ==========
     DEFECT_QTY_EXCEED(22001, "不良数量超过报工不良数"),

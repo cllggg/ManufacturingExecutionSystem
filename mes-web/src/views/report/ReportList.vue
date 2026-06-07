@@ -28,7 +28,7 @@
           <div class="stat-inner">
             <div class="stat-info">
               <span class="stat-label">今日报工</span>
-              <span class="stat-value">{{ stats.todayCount }}</span>
+              <span class="stat-value">{{ stats?.todayCount ?? 0 }}</span>
             </div>
             <el-icon class="stat-icon"><Document /></el-icon>
           </div>
@@ -39,7 +39,7 @@
           <div class="stat-inner">
             <div class="stat-info">
               <span class="stat-label">累计报工</span>
-              <span class="stat-value">{{ stats.totalCount }}</span>
+              <span class="stat-value">{{ stats?.totalCount ?? 0 }}</span>
             </div>
             <el-icon class="stat-icon"><List /></el-icon>
           </div>
@@ -50,7 +50,7 @@
           <div class="stat-inner">
             <div class="stat-info">
               <span class="stat-label">总良品数</span>
-              <span class="stat-value">{{ stats.totalGoodQty }}</span>
+              <span class="stat-value">{{ stats?.totalGoodQty ?? 0 }}</span>
             </div>
             <el-icon class="stat-icon"><Check /></el-icon>
           </div>
@@ -61,7 +61,7 @@
           <div class="stat-inner">
             <div class="stat-info">
               <span class="stat-label">不良率</span>
-              <span class="stat-value">{{ stats.defectRate }}%</span>
+              <span class="stat-value">{{ stats?.defectRate ?? '0.0' }}%</span>
             </div>
             <el-icon class="stat-icon"><Warning /></el-icon>
           </div>
@@ -80,6 +80,17 @@
             <el-option v-for="e in employeeOptions" :key="e.id" :label="e.name" :value="e.name" />
           </el-select>
         </el-form-item>
+        <el-form-item label="工序" v-if="operationOptions.length > 0">
+          <el-select v-model="query.operationId" placeholder="选择工序" style="width: 160px;" clearable filterable>
+            <el-option v-for="o in operationOptions" :key="o.id" :label="`${o.code} ${o.name}`" :value="o.id" />
+          </el-select>
+        </el-form-item>
+        <!-- V3.8 设备筛选项(联动产线) -->
+        <el-form-item label="设备" v-if="equipmentOptions.length > 0">
+          <el-select v-model="query.equipmentId" placeholder="选择设备" style="width: 180px;" clearable filterable>
+            <el-option v-for="eq in equipmentOptions" :key="eq.id" :label="`${eq.code} ${eq.name}`" :value="eq.id" />
+          </el-select>
+        </el-form-item>
         <el-form-item label="报工日期">
           <el-date-picker
             v-model="query.dateRange"
@@ -91,6 +102,9 @@
             value-format="YYYY-MM-DD"
             clearable
           />
+        </el-form-item>
+        <el-form-item label="批次号">
+          <el-input v-model="query.lotNo" placeholder="批次号" style="width: 140px;" clearable @keyup.enter="handleSearch" />
         </el-form-item>
         <el-form-item>
           <el-button type="primary" @click="handleSearch">查询</el-button>
@@ -131,6 +145,31 @@
         <el-table-column prop="workOrderNo" label="工单号" width="160">
           <template #default="{ row }">
             <span class="report-no">{{ workOrderMap[row.workOrderId] || ('#' + row.workOrderId) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="operationName" label="工序" width="120">
+          <template #default="{ row }">
+            <el-tag v-if="row.operationName" type="info" size="small" effect="plain">
+              <el-icon><Aim /></el-icon>
+              {{ row.operationName }}
+            </el-tag>
+            <span v-else class="text-muted">未指定</span>
+          </template>
+        </el-table-column>
+        <!-- V3.8 设备列 -->
+        <el-table-column prop="equipmentName" label="设备" width="130">
+          <template #default="{ row }">
+            <el-tag v-if="row.equipmentName" size="small" effect="plain" type="warning">
+              <el-icon><Cpu /></el-icon>
+              {{ row.equipmentName }}
+            </el-tag>
+            <span v-else class="text-muted">未指定</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="lotNo" label="批次号" width="130" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span v-if="row.lotNo" style="color: #409eff; font-weight: 500;">{{ row.lotNo }}</span>
+            <span v-else class="text-muted">—</span>
           </template>
         </el-table-column>
         <el-table-column prop="employeeName" label="操作人员" width="100" />
@@ -213,10 +252,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Document, List, Check, Warning } from '@element-plus/icons-vue'
+import { Document, List, Check, Warning, Aim, Cpu } from '@element-plus/icons-vue'
 import { reportApi, masterDataApi, workOrderApi } from '@/api'
 import { useTablePrefs } from '@/utils/table-prefs'
 import EmptyState from '@/components/EmptyState.vue'
@@ -233,6 +272,10 @@ const tableData = ref<any[]>([])
 const total = ref(0)
 const showSubmit = ref(false)
 const employeeOptions = ref<any[]>([])
+// V3.7 工序下拉数据
+const operationOptions = ref<any[]>([])
+// V3.8 设备下拉数据
+const equipmentOptions = ref<any[]>([])
 // 工单号映射（后端VO未包含workOrderNo，前端构建）
 const workOrderMap = ref<Record<number, string>>({})
 
@@ -249,10 +292,16 @@ const query = reactive({
   keyword: '',
   employeeName: '',
   dateRange: null as [string, string] | null,
+  // V3.7 工序筛选
+  operationId: undefined as number | undefined,
+  // V3.8 设备筛选
+  equipmentId: undefined as number | undefined,
+  // V4.1 批次号筛选
+  lotNo: '',
   sortProp: '',
   sortOrder: ''
 })
-const hasFilter = computed(() => !!(query.keyword || query.employeeName || query.dateRange))
+const hasFilter = computed(() => !!(query.keyword || query.employeeName || query.dateRange || query.operationId || query.equipmentId || query.lotNo))
 const emptySuggestions = computed(() => {
   if (hasFilter.value) {
     return [
@@ -284,6 +333,12 @@ const fetchData = async () => {
       params.startDate = query.dateRange[0]
       params.endDate = query.dateRange[1]
     }
+    // V3.7 工序筛选
+    if (query.operationId) params.operationId = query.operationId
+    // V3.8 设备筛选
+    if (query.equipmentId) params.equipmentId = query.equipmentId
+    // V4.1 批次号筛选
+    if (query.lotNo) params.lotNo = query.lotNo
     // 视图范围：self → 透传 employeeId；team → 透传 teamId/lineId
     Object.assign(params, apiParams.value)
     const res = await reportApi.page(params)
@@ -318,6 +373,26 @@ const loadEmployeeOptions = async () => {
   }
 }
 
+// V3.7 加载工序下拉(用于工序筛选)
+const loadOperationOptions = async () => {
+  try {
+    const res = await masterDataApi.operations({ pageNo: 1, pageSize: 200, keyword: '' })
+    operationOptions.value = res.data.data?.records || []
+  } catch {
+    /* ignore */
+  }
+}
+
+// V3.8 加载设备下拉(用于报工记录筛选)
+const loadEquipmentOptions = async () => {
+  try {
+    const res = await masterDataApi.equipment()
+    equipmentOptions.value = res.data.data || []
+  } catch {
+    /* ignore */
+  }
+}
+
 const loadWorkOrderMap = async () => {
   try {
     const res = await workOrderApi.page({ pageNo: 1, pageSize: 500 })
@@ -338,6 +413,9 @@ const handleReset = () => {
   query.keyword = ''
   query.employeeName = ''
   query.dateRange = null
+  query.operationId = undefined
+  query.equipmentId = undefined  // V3.8
+  query.lotNo = ''  // V4.1
   query.pageNo = 1
   fetchData()
 }
@@ -348,7 +426,7 @@ const handleSubmitSuccess = () => {
 }
 
 const handleDefectLink = (data: { workOrderId: number; defectQty: number }) => {
-  router.push({ path: '/quality/defects', query: { workOrderId: String(data.workOrderId), defectQty: String(data.defectQty), autoOpen: '1' } })
+  router.push({ path: '/quality', query: { workOrderId: String(data.workOrderId), defectQty: String(data.defectQty), autoOpen: '1' } })
 }
 
 const handleDelete = (row: any) => {
@@ -379,6 +457,7 @@ const onScopeChange = () => { query.pageNo = 1; fetchData() }
 const reportExportColumns: ExportColumn[] = [
   { label: '工单号', key: 'workOrderNo' },
   { label: '产品名称', key: 'productName' },
+  { label: '批次号', key: 'lotNo' },
   { label: '操作员', key: 'employeeName' },
   { label: '报工数量', key: 'reportQty' },
   { label: '良品', key: 'goodQty' },
@@ -406,6 +485,8 @@ const onExport = async () => {
 onMounted(() => {
   fetchData()
   loadEmployeeOptions()
+  loadOperationOptions()
+  loadEquipmentOptions()  // V3.8
   loadWorkOrderMap()
   window.addEventListener('mes:scope-change', onScopeChange)
 })
@@ -421,6 +502,10 @@ onUnmounted(() => {
 }
 .stat-card {
   transition: transform 0.2s, box-shadow 0.2s;
+}
+.text-muted {
+  color: #c0c4cc;
+  font-size: 12px;
 }
 .stat-card:hover {
   transform: translateY(-2px);

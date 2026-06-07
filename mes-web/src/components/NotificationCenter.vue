@@ -72,8 +72,8 @@
     </template>
     <div class="dh-toolbar">
       <el-radio-group v-model="filter" size="small">
-        <el-radio-button value="all">全部</el-radio>
-        <el-radio-button value="unread">未读</el-radio>
+        <el-radio-button value="all">全部</el-radio-button>
+        <el-radio-button value="unread">未读</el-radio-button>
       </el-radio-group>
       <div>
         <el-button link size="small" @click="store.markAllRead()">全部已读</el-button>

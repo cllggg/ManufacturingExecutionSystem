@@ -71,15 +71,17 @@ class WsClient {
   private buildUrl(): string {
     let token = ''
     try {
-      const raw = localStorage.getItem('mes:auth')
-      if (raw) {
-        const parsed = JSON.parse(raw)
-        token = parsed?.token || parsed?.accessToken || ''
+      // 优先与 userStore.set() 写入的位置一致：localStorage 'token'
+      token = localStorage.getItem('token') || ''
+      if (!token) {
+        // 兼容旧 key：mes:auth（结构化对象）
+        const raw = localStorage.getItem('mes:auth')
+        if (raw) {
+          const parsed = JSON.parse(raw)
+          token = parsed?.token || parsed?.accessToken || ''
+        }
       }
     } catch { /* ignore */ }
-    if (!token) {
-      try { token = localStorage.getItem('mes:token') || '' } catch { /* ignore */ }
-    }
     return token ? `${this.url}?token=${encodeURIComponent(token)}` : this.url
   }
 

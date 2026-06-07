@@ -57,22 +57,22 @@
           <el-col :span="6">
             <el-card shadow="hover" class="stat-card mini-stat">
               <div class="ms-label">今日我的工单</div>
-              <div class="ms-value" style="color:#409eff">{{ stats.myWorkOrders }}</div>
-              <div class="ms-sub">其中生产中 {{ stats.inProcess }}</div>
+              <div class="ms-value" style="color:#409eff">{{ stats?.myWorkOrders ?? 0 }}</div>
+              <div class="ms-sub">其中生产中 {{ stats?.inProcess ?? 0 }}</div>
             </el-card>
           </el-col>
           <el-col :span="6">
             <el-card shadow="hover" class="stat-card mini-stat">
               <div class="ms-label">今日我的报工</div>
-              <div class="ms-value" style="color:#67c23a">{{ stats.myReports }}</div>
-              <div class="ms-sub">合格 {{ fmtQty(stats.todayGood) }} / 不良 {{ fmtQty(stats.todayDefect) }}</div>
+              <div class="ms-value" style="color:#67c23a">{{ stats?.myReports ?? 0 }}</div>
+              <div class="ms-sub">合格 {{ fmtQty(stats?.todayGood) }} / 不良 {{ fmtQty(stats?.todayDefect) }}</div>
             </el-card>
           </el-col>
           <el-col :span="6">
             <el-card shadow="hover" class="stat-card mini-stat">
               <div class="ms-label">待我处理异常</div>
-              <div class="ms-value" style="color:#e6a23c">{{ stats.pendingExceptions }}</div>
-              <div class="ms-sub">超时 {{ stats.timeoutExceptions }}</div>
+              <div class="ms-value" style="color:#e6a23c">{{ stats?.pendingExceptions ?? 0 }}</div>
+              <div class="ms-sub">超时 {{ stats?.timeoutExceptions ?? 0 }}</div>
             </el-card>
           </el-col>
           <el-col :span="6">
@@ -128,7 +128,7 @@
     </el-row>
 
     <!-- 详情三列 -->
-    <el-row :gutter="16" style="margin-top:16px">
+    <el-row :gutter="16" class="mt-16">
       <!-- 我的工单 -->
       <el-col :xs="24" :lg="14">
         <el-card shadow="hover" class="stat-card">
@@ -182,7 +182,7 @@
           </el-table>
         </el-card>
 
-        <el-card shadow="hover" class="stat-card" style="margin-top:16px">
+        <el-card shadow="hover" class="stat-card mt-16">
           <template #header>
             <div class="card-header-row">
               <span class="section-title">待我处理异常</span>

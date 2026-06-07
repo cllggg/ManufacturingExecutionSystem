@@ -30,7 +30,7 @@
         <el-alert
           title="请输入待召回的批次号（lot_no）。系统将按批次号反查所有关联的工单/报工/不良/异常记录。"
           type="info" show-icon :closable="false" class="guide-banner" />
-        <el-form :model="step1" label-width="100px" style="margin-top: 16px;">
+        <el-form :model="step1" label-width="100px" class="mt-16">
           <el-form-item label="批次号" required>
             <el-input
               v-model="step1.lotNo"
@@ -239,7 +239,7 @@
         <el-alert
           title="请填写召回单的关键信息：级别、原因、负责人、计划完成时间、通知范围。"
           type="info" show-icon :closable="false" class="guide-banner" />
-        <el-form ref="recallFormRef" :model="recallForm" :rules="recallRules" label-width="120px" style="margin-top: 16px;">
+        <el-form ref="recallFormRef" :model="recallForm" :rules="recallRules" label-width="120px" class="mt-16">
           <el-row :gutter="16">
             <el-col :span="12">
               <el-form-item label="召回级别" prop="level">
@@ -291,7 +291,7 @@
         <el-alert
           title="请核对召回单信息,确认无误后点击「提交召回」按钮。提交后系统将自动生成召回单号并进入处理流程。"
           type="success" show-icon :closable="false" class="guide-banner" />
-        <el-descriptions :column="2" border style="margin-top: 16px;">
+        <el-descriptions :column="2" border class="mt-16">
           <el-descriptions-item label="批次号">{{ recallForm.lotNo }}</el-descriptions-item>
           <el-descriptions-item label="召回级别">
             <el-tag :type="levelTag(recallForm.level)" size="small">{{ levelLabel(recallForm.level) }}</el-tag>

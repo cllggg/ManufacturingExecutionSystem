@@ -49,8 +49,42 @@ export interface WorkOrderVO {
   actualStartTime: string; actualEndTime: string
   pauseReason: string; cancelReason: string; remark: string; version: number
   createdByName: string; createdTime: string
+  /** V4.0 暂停类型 */
+  pauseType?: string
   /** V3.3 批次号 */
   lotNo?: string
+  /** V3.5 关联工艺路线 ID */
+  routingId?: number
+  /** V3.5 关联工艺路线名(后端 WorkOrderVO 已带) */
+  routingName?: string
+  /** V3.7 工序进度(后端按需懒加载,通过 withRoutingProgress=true 触发) */
+  routingProgress?: RoutingProgressVO
+}
+
+/** V3.6 工艺路线进度 VO */
+export interface RoutingProgressVO {
+  routingId?: number
+  routingCode?: string
+  routingName?: string
+  hasRouting: boolean
+  planQty?: number
+  currentSeqNo?: number | null
+  items: RoutingProgressItemVO[]
+}
+export interface RoutingProgressItemVO {
+  id: number
+  seqNo: number
+  operationId: number
+  operationCode?: string
+  operationName?: string
+  standardTime?: number
+  description?: string
+  reportedQty: number
+  goodQty: number
+  defectQty: number
+  reportCount: number
+  status: 'pending' | 'in_progress' | 'completed'
+  isCurrent: boolean
 }
 export interface WorkOrderCreateDTO {
   productId: number; productCode: string; productName: string
@@ -64,16 +98,22 @@ export interface WorkOrderUpdateDTO {
   remark?: string; overreportRatio?: number; version: number
 }
 export const workOrderApi = {
-  page: (params: { pageNo: number; pageSize: number; status?: string; lineId?: number; keyword?: string }) =>
+  page: (params: { pageNo: number; pageSize: number; status?: string; lineId?: number; keyword?: string; withRoutingProgress?: boolean }) =>
     http.get<R<PageResult<WorkOrderVO>>>('/work-orders', { params }),
   getById: (id: number) => http.get<R<WorkOrderVO>>(`/work-orders/${id}`),
   getByNo: (no: string) => http.get<R<WorkOrderVO>>(`/work-orders/no/${no}`),
   stats: () => http.get<R<Record<string, number>>>('/work-orders/stats'),
+  // V3.6: 工艺路线进度(各工序已报工 + 当前应进行工序)
+  getRoutingProgress: (id: number) => http.get<R<RoutingProgressVO>>(`/work-orders/${id}/routing-progress`),
   create: (data: WorkOrderCreateDTO) => http.post<R<WorkOrderVO>>('/work-orders', data),
   update: (id: number, data: WorkOrderUpdateDTO) => http.put<R<WorkOrderVO>>(`/work-orders/${id}`, data),
   release: (id: number) => http.put<R<WorkOrderVO>>(`/work-orders/${id}/release`),
   start: (id: number) => http.put<R<WorkOrderVO>>(`/work-orders/${id}/start`),
-  pause: (id: number, reason: string) => http.put<R<WorkOrderVO>>(`/work-orders/${id}/pause`, null, { params: { reason } }),
+  /** V4.0 首件确认通过 */
+  approveFirstPiece: (id: number) => http.put<R<WorkOrderVO>>(`/work-orders/${id}/first-piece/approve`),
+  /** V4.0 首件确认驳回 */
+  rejectFirstPiece: (id: number, reason: string) => http.put<R<WorkOrderVO>>(`/work-orders/${id}/first-piece/reject`, null, { params: { reason } }),
+  pause: (id: number, reason: string, pauseType?: string) => http.put<R<WorkOrderVO>>(`/work-orders/${id}/pause`, null, { params: { reason, pauseType } }),
   resume: (id: number) => http.put<R<WorkOrderVO>>(`/work-orders/${id}/resume`),
   complete: (id: number) => http.put<R<WorkOrderVO>>(`/work-orders/${id}/complete`),
   close: (id: number) => http.put<R<WorkOrderVO>>(`/work-orders/${id}/close`),
@@ -90,20 +130,66 @@ export interface ReportVO {
   idempotencyKey?: string
   /** V3.3 批次号 */
   lotNo?: string
+  /** V3.7 工序 ID 与名称(后端 ProductionReportVO 已含) */
+  operationId?: number
+  operationName?: string
+  lineName?: string
+  /** V3.8 设备 ID 与名称(后端 ProductionReportVO 已含) */
+  equipmentId?: number
+  equipmentName?: string
+  /** V3.10 自动建不良的兜底告警 */
+  autoDefectWarning?: string
+  /** V4.0 是否为首件报工 */
+  firstPiece?: boolean
 }
 export interface ReportCreateDTO {
   workOrderId: number; employeeId?: number; reportQty: number
-  goodQty: number; defectQty: number; lineId: number; remark?: string
+  goodQty: number; defectQty: number; lineId: number; stationId?: number; remark?: string
   /** V3.3 幂等键(前端生成 UUID,30 分钟内同 key 仅入库一次) */
   idempotencyKey?: string
   /** V3.3 批次号(留空则取工单 lotNo) */
   lotNo?: string
+  /** V3.7 工序 ID(可选,无工艺路线时可不填) */
+  operationId?: number
+  /** V3.8 设备 ID(可选,关联设备后可做 OEE 分析) */
+  equipmentId?: number
+  /** V4.0 物料消耗明细 */
+  materials?: MaterialInputDTO[]
 }
 export const reportApi = {
-  page: (params: { pageNo: number; pageSize: number; workOrderId?: number }) =>
+  page: (params: { pageNo: number; pageSize: number; workOrderId?: number; operationId?: number; equipmentId?: number }) =>
     http.get<R<PageResult<ReportVO>>>('/reports', { params }),
   submit: (data: ReportCreateDTO) => http.post<R<ReportVO>>('/reports', data),
   delete: (id: number) => http.delete<R<void>>(`/reports/${id}`)
+}
+
+// ========== Material Consumption (V4.0) ==========
+export interface MaterialConsumptionVO {
+  id: number; reportId: number; workOrderId: number
+  operationId?: number; materialCode: string; materialName: string
+  materialLotNo?: string; consumptionQty: number; unit: string
+  standardQty?: number; deviationQty?: number; remark?: string
+}
+export interface MaterialConsumptionDTO {
+  reportId: number; workOrderId: number; operationId?: number
+  materialCode: string; materialName: string; materialLotNo?: string
+  consumptionQty: number; unit?: string; standardQty?: number; remark?: string
+}
+/** 报工时附带的物料投料明细（无需 reportId/workOrderId，由后端自动填充） */
+export interface MaterialInputDTO {
+  materialCode: string; materialName: string; materialLotNo?: string
+  consumptionQty: number; unit?: string; standardQty?: number; remark?: string
+}
+export const materialConsumptionApi = {
+  /** 按报工记录查询物料消耗 */
+  listByReport: (reportId: number) => http.get<R<MaterialConsumptionVO[]>>(`/reports/${reportId}/materials`),
+  /** 按工单查询物料消耗汇总 */
+  listByWorkOrder: (workOrderId: number) => http.get<R<MaterialConsumptionVO[]>>(`/work-orders/${workOrderId}/materials`),
+  /** V4.1 按工单查询物料消耗偏差分析 */
+  deviationByWorkOrder: (workOrderId: number) => http.get<R<any[]>>(`/work-orders/${workOrderId}/material-deviation`),
+  /** 提交报工时附带物料消耗 */
+  batchCreate: (data: MaterialConsumptionDTO[]) => http.post<R<void>>('/material-consumptions', data),
+  delete: (id: number) => http.delete<R<void>>(`/material-consumptions/${id}`)
 }
 
 // ========== Defects ==========
@@ -160,7 +246,7 @@ export const exceptionApi = {
     http.get<R<PageResult<ExceptionVO>>>('/exceptions', { params }),
   create: (data: ExceptionCreateDTO) => http.post<R<ExceptionVO>>('/exceptions', data),
   accept: (id: number) => http.put<R<ExceptionVO>>(`/exceptions/${id}/accept`),
-  process: (id: number, result: string) => http.put<R<ExceptionVO>>(`/exceptions/${id}/process`, null, { params: { result } }),
+  process: (id: number, result: string, resumeWorkOrder?: boolean) => http.put<R<ExceptionVO>>(`/exceptions/${id}/process`, null, { params: { result, resumeWorkOrder: resumeWorkOrder || false } }),
   close: (id: number) => http.put<R<ExceptionVO>>(`/exceptions/${id}/close`),
   /** V3.3 手动升级异常(L1->L2->L3->L4) */
   escalate: (id: number) => http.put<R<boolean>>(`/exceptions/${id}/escalate`)
@@ -188,7 +274,6 @@ export const masterDataApi = {
   deleteOperation: (id: number) => http.delete<R<void>>(`/master-data/operations/${id}`),
 
   lines: () => http.get<R<LineVO[]>>('/master-data/lines'),
-  linesWithStatus: () => http.get<R<any[]>>('/master-data/lines/with-status'),
   createLine: (data: any) => http.post<R<void>>('/master-data/lines', data),
   updateLine: (id: number, data: any) => http.put<R<void>>(`/master-data/lines/${id}`, data),
   deleteLine: (id: number) => http.delete<R<void>>(`/master-data/lines/${id}`),
@@ -199,7 +284,15 @@ export const masterDataApi = {
   deleteDefectCode: (id: number) => http.delete<R<void>>(`/master-data/defect-codes/${id}`),
 
   exceptionTypes: () => http.get<R<ExceptionTypeVO[]>>('/master-data/exception-types'),
+  // V3.10 异常类型 CRUD
+  createExceptionType: (data: any) => http.post<R<void>>('/master-data/exception-types', data),
+  updateExceptionType: (id: number, data: any) => http.put<R<void>>(`/master-data/exception-types/${id}`, data),
+  deleteExceptionType: (id: number) => http.delete<R<void>>(`/master-data/exception-types/${id}`),
   teams: () => http.get<R<TeamVO[]>>('/master-data/teams'),
+  // V3.10 班组 CRUD
+  createTeam: (data: any) => http.post<R<void>>('/master-data/teams', data),
+  updateTeam: (id: number, data: any) => http.put<R<void>>(`/master-data/teams/${id}`, data),
+  deleteTeam: (id: number) => http.delete<R<void>>(`/master-data/teams/${id}`),
 
   employees: () => http.get<R<EmployeeVO[]>>('/master-data/employees'),
   createEmployee: (data: any) => http.post<R<void>>('/master-data/employees', data),
@@ -207,9 +300,23 @@ export const masterDataApi = {
   deleteEmployee: (id: number) => http.delete<R<void>>(`/master-data/employees/${id}`),
 
   equipment: () => http.get<R<EquipmentVO[]>>('/master-data/equipment'),
+  // V3.8 按产线筛设备(供报工弹窗联动)
+  equipmentByLine: (lineId?: number) => http.get<R<EquipmentVO[]>>('/master-data/equipment/by-line', { params: { lineId } }),
   createEquipment: (data: any) => http.post<R<void>>('/master-data/equipment', data),
   updateEquipment: (id: number, data: any) => http.put<R<void>>(`/master-data/equipment/${id}`, data),
-  deleteEquipment: (id: number) => http.delete<R<void>>(`/master-data/equipment/${id}`)
+  deleteEquipment: (id: number) => http.delete<R<void>>(`/master-data/equipment/${id}`),
+
+  // 工艺路线 (V3.5)
+  routings: (params?: { pageNo?: number; pageSize?: number; keyword?: string }) =>
+    http.get<R<PageResult<any>>>('/master-data/routings', { params }),
+  getRouting: (id: number) => http.get<R<any>>(`/master-data/routings/${id}`),
+  listRoutingItems: (id: number) => http.get<R<any[]>>(`/master-data/routings/${id}/items`),
+  // V3.6: 按产品获取其启用的工艺路线 + 工序明细
+  getRoutingByProduct: (productId: number) => http.get<R<any>>(`/master-data/routings/by-product/${productId}`),
+  createRouting: (data: { routing: any; items: any[] }) => http.post<R<void>>('/master-data/routings', data),
+  updateRouting: (id: number, data: { routing: any; items: any[] }) =>
+    http.put<R<void>>(`/master-data/routings/${id}`, data),
+  deleteRouting: (id: number) => http.delete<R<void>>(`/master-data/routings/${id}`)
 }
 
 // ========== Dashboard ==========
@@ -222,7 +329,14 @@ export const dashboardApi = {
   productionTrend: (days: number = 7) => http.get<R<any[]>>('/dashboard/production-trend', { params: { days } }),
   defectTop: (limit: number = 5) => http.get<R<any[]>>('/dashboard/defect-top', { params: { limit } }),
   lineUtilization: () => http.get<R<any[]>>('/dashboard/line-utilization'),
-  exceptionByLevel: () => http.get<R<any>>('/dashboard/exception-by-level')
+  exceptionByLevel: () => http.get<R<any>>('/dashboard/exception-by-level'),
+  // V3.7 工序维度良率/报工量
+  operationQuality: (days: number = 30) => http.get<R<any[]>>('/dashboard/operation-quality', { params: { days } }),
+  // V3.9 设备 OEE 排行
+  equipmentOEE: (days: number = 30) => http.get<R<any[]>>('/dashboard/equipment-oee', { params: { days } }),
+  // V3.11 - 单设备 OEE 深钻
+  equipmentOEEDetail: (equipmentId: number, days: number = 30) =>
+    http.get<R<any>>(`/dashboard/equipment-oee/${equipmentId}`, { params: { days } })
 }
 
 // ========== Traceability ==========
@@ -357,4 +471,39 @@ export const recallApi = {
   /** 状态推进 */
   updateStatus: (id: number, status: string, resultNote?: string) =>
     http.put<R<RecallRecordVO>>(`/recalls/${id}/status`, null, { params: { status, resultNote } })
+}
+
+// ========== V3.11 序列号主数据 ==========
+export const serialNumberApi = {
+  page: (params: any) => http.get<R<PageResult<any>>>('/serial-numbers/page', { params }),
+  create: (data: any) => http.post<R<number>>('/serial-numbers', data),
+  batchCreate: (data: any) => http.post<R<{ inserted: number; total: number }>>('/serial-numbers/batch', data),
+  byNo: (serialNo: string) => http.get<R<any>>(`/serial-numbers/by-no/${serialNo}`),
+  byWorkOrder: (workOrderId: number) => http.get<R<any[]>>(`/serial-numbers/by-work-order/${workOrderId}`),
+  byLot: (lotNo: string) => http.get<R<any[]>>(`/serial-numbers/by-lot/${lotNo}`),
+  updateStatus: (id: number, status?: string, qualityStatus?: string) =>
+    http.put<R<void>>(`/serial-numbers/${id}/status`, null, { params: { status, qualityStatus } }),
+  batchMarkByLot: (lotNo: string, status: string, qualityStatus?: string) =>
+    http.put<R<number>>('/serial-numbers/batch-mark-by-lot', null, { params: { lotNo, status, qualityStatus } })
+}
+
+// ========== V3.11 设备预警 ==========
+export const equipmentAlertApi = {
+  list: (params: { equipmentId?: number; status?: string } = { status: 'open' }) =>
+    http.get<R<any[]>>('/equipment-alerts', { params }),
+  stats: () => http.get<R<Record<string, number>>>('/equipment-alerts/stats'),
+  ack: (id: number) => http.post<R<void>>(`/equipment-alerts/${id}/ack`),
+  resolve: (id: number, userId?: number) =>
+    http.post<R<void>>(`/equipment-alerts/${id}/resolve`, null, { params: { userId } })
+}
+
+// ========== V3.12 设备维护计划 ==========
+export const equipmentMaintenanceApi = {
+  page: (params: { equipmentId?: number; planType?: string; status?: string; pageNum?: number; pageSize?: number }) =>
+    http.get<R<PageResult<any>>>('/equipment-maintenance-plans/page', { params }),
+  create: (data: any) => http.post<R<number>>('/equipment-maintenance-plans', data),
+  update: (data: any) => http.put<R<void>>('/equipment-maintenance-plans', data),
+  remove: (id: number) => http.delete<R<void>>(`/equipment-maintenance-plans/${id}`),
+  markDone: (id: number, userId?: number) =>
+    http.post<R<void>>(`/equipment-maintenance-plans/${id}/done`, null, { params: { userId } })
 }

@@ -117,9 +117,9 @@
             <span class="section-title">全流程追溯时间线</span>
             <div class="timeline-stats">
               <el-tag size="small" effect="plain" type="info">{{ timeline.length }} 个事件</el-tag>
-              <el-tag size="small" effect="plain" type="success">报工 {{ stats.reports }}</el-tag>
-              <el-tag size="small" effect="plain" type="danger">不良 {{ stats.defects }}</el-tag>
-              <el-tag size="small" effect="plain" type="warning">异常 {{ stats.exceptions }}</el-tag>
+              <el-tag size="small" effect="plain" type="success">报工 {{ stats?.reports ?? 0 }}</el-tag>
+              <el-tag size="small" effect="plain" type="danger">不良 {{ stats?.defects ?? 0 }}</el-tag>
+              <el-tag size="small" effect="plain" type="warning">异常 {{ stats?.exceptions ?? 0 }}</el-tag>
             </div>
           </div>
         </template>
@@ -253,7 +253,7 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Search, EditPen, Document, Check, Close, CircleCheck, WarningFilled, Promotion, VideoPlay, VideoPause, Postcard, Box } from '@element-plus/icons-vue'
-import { traceabilityApi, workOrderApi, masterDataApi } from '@/api'
+import { traceabilityApi, workOrderApi, masterDataApi, serialNumberApi } from '@/api'
 
 const router = useRouter()
 const route = useRoute()
@@ -375,12 +375,19 @@ const search = async () => {
       if (!key) { ElMessage.warning('请输入序列号或批次号'); loading.value = false; return }
       lastSearchText.value = key
       try {
-        const res = await traceabilityApi.bySerial(key)
-        serialResult.value = res.data.data
-        if (serialResult.value) {
-          ElMessage.success('反向追溯成功')
+        // V3.11 - 优先用序列号主数据精确反查,找不到再回退到 traceabilityApi + 演示数据
+        const snRes = await serialNumberApi.byNo(key)
+        if (snRes.data.data) {
+          serialResult.value = mapSnToTraceVO(snRes.data.data)
+          ElMessage.success('反向追溯成功（序列号主数据）')
         } else {
-          ElMessage.warning('未找到该序列号')
+          const res = await traceabilityApi.bySerial(key)
+          serialResult.value = res.data.data
+          if (serialResult.value) {
+            ElMessage.success('反向追溯成功（兼容旧接口）')
+          } else {
+            ElMessage.warning('未找到该序列号')
+          }
         }
       } catch {
         // 兜底演示数据
@@ -409,6 +416,21 @@ const search = async () => {
     loading.value = false
   }
 }
+
+// V3.11 - 把序列号主数据映射为追溯展示 VO
+const mapSnToTraceVO = (sn: any) => ({
+  serialNo: sn.serialNo,
+  batchNo: sn.lotNo || '',
+  productName: '',
+  workOrderNo: '',
+  lineName: '',
+  producedTime: sn.producedTime || sn.createdTime,
+  operator: '',
+  inspector: '',
+  status: sn.status,
+  qualityStatus: sn.qualityStatus,
+  history: []
+})
 
 const buildDemoSerial = (key: string) => ({
   serialNo: key,

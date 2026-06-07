@@ -97,7 +97,7 @@
       </el-card>
 
       <!-- 关联记录（Tab） -->
-      <el-card shadow="never" class="detail-card" style="margin-top: 16px;">
+      <el-card shadow="never" class="detail-card mt-16">
         <template #header>
           <div class="detail-header">
             <span class="section-title">关联记录</span>
@@ -236,8 +236,8 @@ const calcYield = (row: any) => {
   return t > 0 ? ((g / t) * 100).toFixed(1) : '—'
 }
 
-const statusLabel = (s: string) => ({ draft: '草稿', released: '已下发', in_process: '生产中', paused: '已暂停', completed: '已完工', closed: '已关闭', cancelled: '已取消' }[s] || s)
-const statusTag = (s: string) => ({ draft: 'info', released: '', in_process: 'warning', paused: 'danger', completed: 'success', closed: 'info', cancelled: 'danger' }[s] || 'info')
+const statusLabel = (s: string) => ({ draft: '草稿', released: '已下发', first_piece_pending: '待首件确认', in_process: '生产中', paused: '已暂停', completed: '已完工', closed: '已关闭', cancelled: '已取消' }[s] || s)
+const statusTag = (s: string) => ({ draft: 'info', released: '', first_piece_pending: 'warning', in_process: '', paused: 'danger', completed: 'success', closed: 'info', cancelled: 'danger' }[s] || 'info')
 const priorityLabel = (p: string) => ({ urgent: '紧急', high: '高', normal: '普通', low: '低' }[p] || p)
 const priorityTag = (p: string) => ({ urgent: 'danger', high: 'warning', normal: 'info', low: 'info' }[p] || 'info')
 const exceptionStatusLabel = (s: string) => ({ reported: '已上报', accepted: '受理中', processing: '处理中', processed: '已处理', closed: '已关闭' }[s] || s)
@@ -252,6 +252,7 @@ const timelineNodes = computed(() => {
   const d: any = detail.value
   const s = d.status
   const isCancelled = s === 'cancelled'
+  const isPaused = s === 'paused'
   const nodes: { key: string; label: string; time: string; state: 'done' | 'current' | 'pending' | 'cancelled' }[] = [
     { key: 'created',   label: '创建',     time: formatTime(d.createdTime), state: 'done' },
     { key: 'released',  label: '下发',     time: formatTime(d.releaseTime || d.actualStartTime), state: '' as any }
@@ -262,15 +263,19 @@ const timelineNodes = computed(() => {
   } else {
     nodes[1].state = 'done'
     nodes.push({ key: 'started',   label: '开工',  time: formatTime(d.actualStartTime), state: (s === 'released' ? 'current' : 'done') })
-    if (s === 'in_process') {
-      nodes[nodes.length - 1].state = 'current'
-    }
+    // V4.1 展示首件确认节点
+    nodes.push({ key: 'first_piece', label: '首件确认', time: (s === 'first_piece_pending' || s === 'in_process' || s === 'completed' || s === 'closed' ? formatTime(d.actualStartTime) : ''), state: (s === 'first_piece_pending' ? 'current' : (s === 'released' ? 'pending' : 'done')) })
     nodes.push({ key: 'completed', label: '完工',  time: formatTime(d.actualEndTime), state: (s === 'completed' || s === 'closed' ? 'done' : 'pending') })
     nodes.push({ key: 'closed',    label: '关闭',  time: formatTime(d.closedTime),     state: (s === 'closed' ? 'done' : 'pending') })
   }
   if (isCancelled) {
     nodes.forEach(n => n.state = 'cancelled')
     nodes.push({ key: 'cancelled', label: '取消', time: formatTime(d.updatedTime), state: 'cancelled' })
+  }
+  if (isPaused && s === 'paused') {
+    // 找到当前节点标记为暂停
+    const cur = nodes.find(n => n.state === 'current')
+    if (cur && cur.key === 'first_piece') cur.label = '首件确认(已暂停)'
   }
   return nodes
 })

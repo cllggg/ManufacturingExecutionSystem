@@ -28,7 +28,7 @@
           <div class="stat-inner">
             <div class="stat-info">
               <span class="stat-label">异常总数</span>
-              <span class="stat-value">{{ stats.total }}</span>
+              <span class="stat-value">{{ stats?.total ?? 0 }}</span>
             </div>
             <el-icon class="stat-icon"><AlarmClock /></el-icon>
           </div>
@@ -39,7 +39,7 @@
           <div class="stat-inner">
             <div class="stat-info">
               <span class="stat-label">待处理</span>
-              <span class="stat-value">{{ stats.pending }}</span>
+              <span class="stat-value">{{ stats?.pending ?? 0 }}</span>
             </div>
             <el-icon class="stat-icon"><WarningFilled /></el-icon>
           </div>
@@ -50,7 +50,7 @@
           <div class="stat-inner">
             <div class="stat-info">
               <span class="stat-label">受理中</span>
-              <span class="stat-value">{{ stats.accepted }}</span>
+              <span class="stat-value">{{ stats?.accepted ?? 0 }}</span>
             </div>
             <el-icon class="stat-icon"><Refresh /></el-icon>
           </div>
@@ -61,7 +61,7 @@
           <div class="stat-inner">
             <div class="stat-info">
               <span class="stat-label">本月关闭</span>
-              <span class="stat-value">{{ stats.closed }}</span>
+              <span class="stat-value">{{ stats?.closed ?? 0 }}</span>
             </div>
             <el-icon class="stat-icon"><CircleCheck /></el-icon>
           </div>
@@ -161,7 +161,7 @@
           </template>
         </el-table-column>
         <el-table-column prop="reportedTime" label="上报时间" width="170" />
-        <el-table-column label="操作" width="220" fixed="right">
+        <el-table-column label="操作" min-width="220" fixed="right">
           <template #default="{ row }">
             <el-button
               v-if="row.status === 'pending'"
@@ -408,6 +408,8 @@ const handleAccept = async (row: any) => {
 
 const handleProcess = async (row: any) => {
   try {
+    // V4.1 如果异常暂停了工单，提示是否恢复工单
+    const hasPaused = row.isPausedWorkOrder && row.workOrderId
     const { value } = await ElMessageBox.prompt(
       '请输入处理结果，说明异常原因及解决方案',
       '处理异常 - ' + row.exceptionNo,
@@ -419,8 +421,19 @@ const handleProcess = async (row: any) => {
       }
     )
     if (value) {
-      await exceptionApi.process(row.id, value)
-      ElMessage.success('异常已处理')
+      let resumeWo = false
+      if (hasPaused) {
+        try {
+          await ElMessageBox.confirm(
+            '该异常曾暂停关联工单，是否在处理后恢复工单生产？',
+            '恢复工单',
+            { confirmButtonText: '恢复工单', cancelButtonText: '暂不恢复', type: 'info' }
+          )
+          resumeWo = true
+        } catch { /* 用户选择暂不恢复 */ }
+      }
+      await exceptionApi.process(row.id, value, resumeWo)
+      ElMessage.success(resumeWo ? '异常已处理，工单已恢复' : '异常已处理')
       fetchData()
     }
   } catch { /* cancelled */ }
@@ -448,12 +461,12 @@ const onScopeChange = () => { query.pageNo = 1; fetchData() }
 // 28: 按当前筛选导出
 const exceptionExportColumns: ExportColumn[] = [
   { label: '异常编号', key: 'exceptionNo' },
-  { label: '工单号', key: 'workOrderNo' },
-  { label: '异常等级', key: 'level' },
-  { label: '异常类型', key: 'exceptionType' },
+  { label: '工单号', key: 'workOrderId' },
+  { label: '异常等级', key: 'exceptionLevel' },
+  { label: '异常类型', key: 'exceptionTypeId' },
   { label: '描述', key: 'description' },
   { label: '状态', key: 'status' },
-  { label: '上报人', key: 'reportedBy' },
+  { label: '受理人', key: 'assignedTo' },
   { label: '上报时间', key: 'reportedTime' }
 ]
 const onExport = async () => {

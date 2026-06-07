@@ -7,6 +7,7 @@ public enum WorkOrderStatus {
 
     DRAFT("draft", "草稿"),
     RELEASED("released", "已下发"),
+    FIRST_PIECE_PENDING("first_piece_pending", "待首件确认"),
     IN_PROCESS("in_process", "生产中"),
     PAUSED("paused", "已暂停"),
     COMPLETED("completed", "已完工"),

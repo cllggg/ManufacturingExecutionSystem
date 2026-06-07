@@ -1,6 +1,7 @@
 package com.mes.common.aspect;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mes.system.domain.entity.AuditLogEntity;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;

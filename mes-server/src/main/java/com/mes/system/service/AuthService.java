@@ -34,7 +34,9 @@ public class AuthService {
     private final JwtTokenProvider jwtTokenProvider;
 
     private static final String BOOTSTRAP_PWD = "BOOTSTRAP_PWD";
-    private static final String DEFAULT_PWD  = "admin123";
+
+    @org.springframework.beans.factory.annotation.Value("${auth.bootstrap-default-password:admin123}")
+    private String defaultPassword;
 
     /**
      * 启动时把数据库中占位符密码 BOOTSTRAP_PWD 一次性替换为 BCrypt('admin123')
@@ -44,8 +46,8 @@ public class AuthService {
     @Transactional
     public void upgradeBootstrapPasswords() {
         try {
-            int n = sysUserMapper.upgradeBootstrapPasswords(passwordEncoder.encode(DEFAULT_PWD));
-            if (n > 0) log.info("Bootstrap passwords upgraded: {} user(s) set to default '{}'", n, DEFAULT_PWD);
+            int n = sysUserMapper.upgradeBootstrapPasswords(passwordEncoder.encode(defaultPassword));
+            if (n > 0) log.info("Bootstrap passwords upgraded: {} user(s) set to default", n);
         } catch (Exception e) {
             log.warn("Bootstrap password upgrade skipped: {}", e.getMessage());
         }

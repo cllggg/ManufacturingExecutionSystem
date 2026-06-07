@@ -33,6 +33,8 @@ public class WorkOrderVO {
     private LocalDateTime actualStartTime;
     private LocalDateTime actualEndTime;
     private String pauseReason;
+    /** V4.0 暂停类型：material_shortage, equipment_fault, quality_issue, manpower_shortage, other */
+    private String pauseType;
     private String cancelReason;
     private String remark;
     private String source;
@@ -43,4 +45,6 @@ public class WorkOrderVO {
     private BigDecimal overreportRatio;
     /** V3.3 批次号 */
     private String lotNo;
+    /** V3.7 工艺路线进度(列表展示用,按需懒加载) */
+    private RoutingProgressVO routingProgress;
 }

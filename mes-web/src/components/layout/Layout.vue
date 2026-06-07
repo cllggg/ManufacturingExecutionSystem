@@ -10,37 +10,7 @@
       class="mobile-drawer"
     >
       <div class="logo">
-        <svg class="logo-svg" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <linearGradient id="drawerBg" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stop-color="#3b82f6"/>
-              <stop offset="1" stop-color="#1d4ed8"/>
-            </linearGradient>
-            <linearGradient id="drawerSteel" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="#dbeafe"/>
-              <stop offset="1" stop-color="#93c5fd"/>
-            </linearGradient>
-            <linearGradient id="drawerAmber" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stop-color="#fbbf24"/>
-              <stop offset="1" stop-color="#f59e0b"/>
-            </linearGradient>
-          </defs>
-          <path d="M32 3 L57 17 L57 47 L32 61 L7 47 L7 17 Z" fill="url(#drawerBg)" stroke="url(#drawerSteel)" stroke-width="1.6"/>
-          <g transform="translate(32 32)">
-            <g fill="url(#drawerSteel)">
-              <rect x="-2" y="-15" width="4" height="5" rx="0.6"/>
-              <rect x="-2" y="10" width="4" height="5" rx="0.6"/>
-              <rect x="-15" y="-2" width="5" height="4" rx="0.6"/>
-              <rect x="10" y="-2" width="5" height="4" rx="0.6"/>
-              <rect transform="rotate(45)" x="-2" y="-15" width="4" height="5" rx="0.6"/>
-              <rect transform="rotate(45)" x="-2" y="10" width="4" height="5" rx="0.6"/>
-              <rect transform="rotate(45)" x="-15" y="-2" width="5" height="4" rx="0.6"/>
-              <rect transform="rotate(45)" x="10" y="-2" width="5" height="4" rx="0.6"/>
-            </g>
-            <circle r="10" fill="#1e3a8a" stroke="url(#drawerAmber)" stroke-width="1.6"/>
-            <path d="M-6 4 V-4 L-3 1 L0 -4 V4" stroke="url(#drawerAmber)" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-          </g>
-        </svg>
+        <MesLogo prefix="drawer" />
         <span class="logo-text">MES 智造平台</span>
       </div>
       <el-menu
@@ -68,60 +38,8 @@
     <!-- 桌面端：固定侧边栏 -->
     <el-aside v-else :width="isCollapse ? '64px' : '220px'" class="layout-aside">
       <div class="logo">
-        <svg v-if="!isCollapse" class="logo-svg" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <linearGradient id="asideBg" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stop-color="#3b82f6"/>
-              <stop offset="1" stop-color="#1d4ed8"/>
-            </linearGradient>
-            <linearGradient id="asideSteel" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="#dbeafe"/>
-              <stop offset="1" stop-color="#93c5fd"/>
-            </linearGradient>
-            <linearGradient id="asideAmber" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stop-color="#fbbf24"/>
-              <stop offset="1" stop-color="#f59e0b"/>
-            </linearGradient>
-          </defs>
-          <path d="M32 3 L57 17 L57 47 L32 61 L7 47 L7 17 Z" fill="url(#asideBg)" stroke="url(#asideSteel)" stroke-width="1.6"/>
-          <g transform="translate(32 32)">
-            <g fill="url(#asideSteel)">
-              <rect x="-2" y="-15" width="4" height="5" rx="0.6"/>
-              <rect x="-2" y="10" width="4" height="5" rx="0.6"/>
-              <rect x="-15" y="-2" width="5" height="4" rx="0.6"/>
-              <rect x="10" y="-2" width="5" height="4" rx="0.6"/>
-              <rect transform="rotate(45)" x="-2" y="-15" width="4" height="5" rx="0.6"/>
-              <rect transform="rotate(45)" x="-2" y="10" width="4" height="5" rx="0.6"/>
-              <rect transform="rotate(45)" x="-15" y="-2" width="5" height="4" rx="0.6"/>
-              <rect transform="rotate(45)" x="10" y="-2" width="5" height="4" rx="0.6"/>
-            </g>
-            <circle r="10" fill="#1e3a8a" stroke="url(#asideAmber)" stroke-width="1.6"/>
-            <path d="M-6 4 V-4 L-3 1 L0 -4 V4" stroke="url(#asideAmber)" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-          </g>
-        </svg>
-        <svg v-else class="logo-svg logo-svg-mini" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <defs>
-            <linearGradient id="asideBgMini" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stop-color="#3b82f6"/>
-              <stop offset="1" stop-color="#1d4ed8"/>
-            </linearGradient>
-            <linearGradient id="asideAmberMini" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stop-color="#fbbf24"/>
-              <stop offset="1" stop-color="#f59e0b"/>
-            </linearGradient>
-          </defs>
-          <path d="M32 3 L57 17 L57 47 L32 61 L7 47 L7 17 Z" fill="url(#asideBgMini)" stroke="#93c5fd" stroke-width="1.6"/>
-          <g transform="translate(32 32)">
-            <g fill="#dbeafe">
-              <rect x="-2" y="-15" width="4" height="5" rx="0.6"/>
-              <rect x="-2" y="10" width="4" height="5" rx="0.6"/>
-              <rect x="-15" y="-2" width="5" height="4" rx="0.6"/>
-              <rect x="10" y="-2" width="5" height="4" rx="0.6"/>
-            </g>
-            <circle r="10" fill="#1e3a8a" stroke="url(#asideAmberMini)" stroke-width="1.6"/>
-            <path d="M-6 4 V-4 L-3 1 L0 -4 V4" stroke="url(#asideAmberMini)" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-          </g>
-        </svg>
+        <MesLogo v-if="!isCollapse" prefix="aside" />
+        <MesLogo v-else prefix="asideMini" mini />
         <span v-if="!isCollapse" class="logo-text">MES 智造平台</span>
         <span v-else class="logo-mini"></span>
       </div>
@@ -213,7 +131,13 @@
       </el-header>
 
       <el-main class="layout-main">
-        <router-view />
+        <router-view v-slot="{ Component, route: r }">
+          <transition name="fade-page" mode="out-in">
+            <error-boundary :key="r.path">
+              <component :is="Component" />
+            </error-boundary>
+          </transition>
+        </router-view>
       </el-main>
     </el-container>
 
@@ -232,9 +156,12 @@ import {
   Connection, DataAnalysis, Setting, Lock, QuestionFilled, Compass
 } from '@element-plus/icons-vue'
 import Breadcrumb from './Breadcrumb.vue'
+import ErrorBoundary from '../common/ErrorBoundary.vue'
+import MesLogo from '../common/MesLogo.vue'
 import NotificationCenter from '../NotificationCenter.vue'
 import ShortcutHelp from '../ShortcutHelp.vue'
 import ConnectionStatusBar from '../ConnectionStatusBar.vue'
+import OnboardingTour from '../OnboardingTour.vue'
 import { getTheme, applyTheme } from '../../utils/theme'
 import { useNotificationCenter } from '../../utils/notification-center'
 import { useGlobalShortcuts, setHelpDispatcher } from '../../utils/shortcuts'
@@ -377,4 +304,10 @@ const onScopeChange = (s: any) => {
 .layout-main { background: var(--bg-page); padding: 20px; overflow-y: auto; min-height: calc(100vh - 60px); }
 .el-menu { border-right: none; }
 .el-menu-item { border-radius: 0; margin: 2px 0; }
+
+/* 页面路由过渡动画 */
+.fade-page-enter-active,
+.fade-page-leave-active { transition: opacity 0.2s ease; }
+.fade-page-enter-from,
+.fade-page-leave-to { opacity: 0; }
 </style>
